@@ -351,42 +351,53 @@ class _DeckCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Text(
+                      deck.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.ink),
+                    ),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
                       children: [
-                        Flexible(
-                          child: Text(
-                            deck.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.ink),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Container(
+                        if (!deck.isBoard || !deck.canEdit)
+                          Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: deck.isBoard ? c.accentSoft : c.surfaceMuted,
+                              color: c.surfaceMuted,
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
-                              deck.isBoard
-                                  ? [
-                                      'Board',
-                                      if (deck.boardTitle != null && deck.boardTitle!.isNotEmpty) deck.boardTitle!,
-                                      deck.canEdit ? 'Editor' : 'Read-only',
-                                    ].join(' · ')
-                                  : 'Personal',
+                              deck.isBoard ? 'External' : 'Personal',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: deck.isBoard ? c.inkSoft : c.inkMuted,
+                              ),
+                            ),
+                          ),
+                        if (deck.isBoard || (deck.boardTitle != null && deck.boardTitle!.isNotEmpty))
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: c.accentSoft,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              (deck.boardTitle != null && deck.boardTitle!.isNotEmpty)
+                                  ? 'Board: ${deck.boardTitle}'
+                                  : 'Board',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
-                                color: deck.isBoard ? c.accentInk : c.inkMuted,
+                                color: c.accentInk,
                               ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 6),

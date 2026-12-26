@@ -327,14 +327,24 @@ describe("brdysch-cards API", () => {
       { userId: "student-1", role: "student" },
       { userId: "student-2", role: "student" },
     ];
-    const teacherNb = await app.inject({
+    // Opening notebook does not auto-create empty decks until user creates one
+    const teacherNbEmpty = await app.inject({
       method: "GET",
       url: `/internal/boards/board-nb/notebook?userId=teacher-1&role=teacher&boardTitle=German%20A1&membersJson=${encodeURIComponent(JSON.stringify(members))}`,
     });
-    expect(teacherNb.statusCode).toBe(200);
-    const tDeckId = teacherNb.json().activeDeck.deck.id as string;
-    expect(teacherNb.json().activeDeck.deck.kind).toBe("board");
-    expect(teacherNb.json().activeDeck.deck.boardTitle).toBe("German A1");
+    expect(teacherNbEmpty.statusCode).toBe(200);
+    expect(teacherNbEmpty.json().decks).toHaveLength(0);
+    expect(teacherNbEmpty.json().activeDeck).toBeNull();
+
+    const tCreated = await app.inject({
+      method: "POST",
+      url: "/internal/boards/board-nb/notebook/decks",
+      payload: { userId: "teacher-1", role: "teacher", title: "Lesson 1", boardTitle: "German A1", members },
+    });
+    expect(tCreated.statusCode).toBe(201);
+    const tDeckId = tCreated.json().deck.id as string;
+    expect(tCreated.json().deck.kind).toBe("board");
+    expect(tCreated.json().deck.boardTitle).toBe("German A1");
 
     // Teacher adds a word -> student-2 gets it read-only
     await app.inject({
@@ -347,15 +357,23 @@ describe("brdysch-cards API", () => {
     expect(s2View.json().cards).toHaveLength(1);
     expect(s2View.json().deck.canEdit).toBe(false);
 
-    // Student-1 opens their own notebook -> gets an editable personal deck private to student-1
-    const s1Nb = await app.inject({
-      method: "GET",
-      url: `/internal/boards/board-nb/notebook?userId=student-1&role=student&boardTitle=German%20A1&membersJson=${encodeURIComponent(JSON.stringify(members))}`,
+    // Student-1 creates multiple personal decks in their own notebook on the board
+    const s1Created1 = await app.inject({
+      method: "POST",
+      url: "/internal/boards/board-nb/notebook/decks",
+      payload: { userId: "student-1", role: "student", title: "Verbs", boardTitle: "German A1", members },
     });
-    expect(s1Nb.statusCode).toBe(200);
-    const s1DeckId = s1Nb.json().activeDeck.deck.id as string;
-    expect(s1Nb.json().activeDeck.deck.kind).toBe("personal");
-    expect(s1Nb.json().activeDeck.deck.canEdit).toBe(true);
+    expect(s1Created1.statusCode).toBe(201);
+    const s1DeckId = s1Created1.json().deck.id as string;
+    expect(s1Created1.json().deck.kind).toBe("personal");
+    expect(s1Created1.json().deck.canEdit).toBe(true);
+    expect(s1Created1.json().deck.boardTitle).toBe("German A1");
+
+    await app.inject({
+      method: "POST",
+      url: "/internal/boards/board-nb/notebook/decks",
+      payload: { userId: "student-1", role: "student", title: "Nouns", boardTitle: "German A1", members },
+    });
 
     await app.inject({
       method: "POST",
@@ -363,7 +381,7 @@ describe("brdysch-cards API", () => {
       payload: { userId: "student-1", role: "student", front: "die Katze", back: "кошка" },
     });
 
-    // Student-2 does NOT see student-1 personal notebook deck
+    // Student-2 does NOT see student-1 personal notebook decks
     const s2Decks = await app.inject({ method: "GET", url: "/api/decks", headers: authHeader("student-2") });
     expect(s2Decks.json().decks.some((d: { id: string }) => d.id === s1DeckId)).toBe(false);
 

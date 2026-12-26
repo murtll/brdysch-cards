@@ -105,7 +105,7 @@ function toDeckPublic(
     srsSettings: normalizeSrsSettings(row.srs_settings),
     sourceDeckId: row.source_deck_id,
     boardId: row.board_id,
-    boardTitle: row.kind === "board" ? (row.board_title || null) : null,
+    boardTitle: row.board_title || null,
     widgetElementId: row.widget_element_id,
     recipientMode: row.recipient_mode,
     canEdit: opts.canEdit,
@@ -1725,7 +1725,6 @@ export async function updateBoardTitleWebhook(boardId: string, boardTitle: strin
     .updateTable("decks")
     .set({ board_title: clean, updated_at: now })
     .where("board_id", "=", boardId)
-    .where("kind", "=", "board")
     .where("deleted_at", "is", null)
     .execute();
 }
@@ -1794,11 +1793,11 @@ export async function listBoardNotebook(input: {
   members: readonly BoardMemberInput[];
 }): Promise<{
   decks: DeckPublic[];
-  activeDeck: { deck: DeckPublic; cards: CardPublic[]; recipients: DeckRecipient[] };
+  activeDeck: { deck: DeckPublic; cards: CardPublic[]; recipients: DeckRecipient[] } | null;
 }> {
   const now = Date.now();
   if (input.role === "teacher") {
-    let rows = await db
+    const rows = await db
       .selectFrom("decks")
       .selectAll()
       .where("board_id", "=", input.boardId)
@@ -1808,15 +1807,7 @@ export async function listBoardNotebook(input: {
       .execute();
 
     if (rows.length === 0) {
-      const created = await createNotebookDeck({
-        boardId: input.boardId,
-        userId: input.userId,
-        role: "teacher",
-        title: "Vocabulary",
-        boardTitle: input.boardTitle,
-        members: input.members,
-      });
-      return { decks: [created.deck], activeDeck: created };
+      return { decks: [], activeDeck: null };
     }
 
     const first = rows[0]!;
@@ -1831,8 +1822,8 @@ export async function listBoardNotebook(input: {
     return { decks, activeDeck };
   }
 
-  // Student: personal decks owned by userId
-  let rows = await db
+  // Student: personal decks owned by userId (decks created on this board listed first).
+  const rows = await db
     .selectFrom("decks")
     .selectAll()
     .where("kind", "=", "personal")
@@ -1842,17 +1833,15 @@ export async function listBoardNotebook(input: {
     .execute();
 
   if (rows.length === 0) {
-    const defaultTitle = input.boardTitle?.trim() ? `${input.boardTitle.trim()} Notes` : "My vocabulary";
-    const created = await createNotebookDeck({
-      boardId: input.boardId,
-      userId: input.userId,
-      role: "student",
-      title: defaultTitle.slice(0, 120),
-      boardTitle: input.boardTitle,
-      members: input.members,
-    });
-    return { decks: [created.deck], activeDeck: created };
+    return { decks: [], activeDeck: null };
   }
+
+  rows.sort((a, b) => {
+    const aMatch = a.board_id === input.boardId ? 0 : 1;
+    const bMatch = b.board_id === input.boardId ? 0 : 1;
+    if (aMatch !== bMatch) return aMatch - bMatch;
+    return a.created_at - b.created_at;
+  });
 
   const stats = await deckStatsForUser(
     input.userId,
@@ -1918,8 +1907,8 @@ export async function createNotebookDeck(input: {
     language,
     srs_settings: null,
     source_deck_id: null,
-    board_id: null,
-    board_title: "",
+    board_id: input.boardId,
+    board_title: (input.boardTitle ?? "").trim().slice(0, 120),
     widget_element_id: null,
     recipient_mode: "custom",
     created_at: now,
