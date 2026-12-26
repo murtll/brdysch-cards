@@ -6,7 +6,15 @@ import {
   archiveBoardDecksWebhook,
   deleteBoardDeckCard,
   deleteUserAccountData,
+  addNotebookCard,
+  createNotebookDeck,
+  deleteNotebookCard,
+  deleteNotebookDeck,
   ensureBoardDeck,
+  getNotebookDeck,
+  listBoardNotebook,
+  updateNotebookCard,
+  updateNotebookDeckSettings,
   syncBoardMembersWebhook,
   updateBoardDeckCard,
   updateBoardDeckMeta,
@@ -19,6 +27,14 @@ import {
   BOARD_WIDGET_CARD_PARAM,
   BOARD_WIDGET_PARAM,
   EnsureBoardDeckBody,
+  NotebookAddCardBody,
+  NotebookCreateDeckBody,
+  NotebookDeckCardParam,
+  NotebookDeckParam,
+  NotebookDeckQuery,
+  NotebookQuery,
+  NotebookSettingsBody,
+  NotebookUpdateCardBody,
   SyncBoardMembersBody,
   UpdateBoardDeckMetaBody,
   UpdateBoardMetaBody,
@@ -121,6 +137,132 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
       const { boardId } = request.params as { boardId: string };
       const { boardTitle } = request.body as { boardTitle: string };
       await updateBoardTitleWebhook(boardId, boardTitle);
+      return reply.code(204).send();
+    },
+  );
+
+  app.get(
+    "/internal/boards/:boardId/notebook",
+    { schema: { params: BOARD_PARAM, querystring: NotebookQuery } },
+    async (request) => {
+      const { boardId } = request.params as { boardId: string };
+      const q = request.query as {
+        userId: string;
+        role: "teacher" | "student";
+        boardTitle?: string;
+        membersJson?: string;
+      };
+      let members: BoardMemberInput[] = [];
+      if (q.membersJson) {
+        try {
+          members = JSON.parse(q.membersJson) as BoardMemberInput[];
+        } catch {}
+      }
+      return listBoardNotebook({
+        boardId,
+        userId: q.userId,
+        role: q.role,
+        boardTitle: q.boardTitle,
+        members,
+      });
+    },
+  );
+
+  app.post(
+    "/internal/boards/:boardId/notebook/decks",
+    { schema: { params: BOARD_PARAM, body: NotebookCreateDeckBody } },
+    async (request, reply) => {
+      const { boardId } = request.params as { boardId: string };
+      const body = request.body as {
+        userId: string;
+        role: "teacher" | "student";
+        title: string;
+        boardTitle?: string;
+        language?: string;
+        members: BoardMemberInput[];
+      };
+      const created = await createNotebookDeck({ boardId, ...body });
+      return reply.code(201).send(created);
+    },
+  );
+
+  app.get(
+    "/internal/boards/:boardId/notebook/decks/:deckId",
+    { schema: { params: NotebookDeckParam, querystring: NotebookQuery } },
+    async (request) => {
+      const { boardId, deckId } = request.params as { boardId: string; deckId: string };
+      const q = request.query as { userId: string; role: "teacher" | "student"; membersJson?: string };
+      let members: BoardMemberInput[] = [];
+      if (q.membersJson) {
+        try {
+          members = JSON.parse(q.membersJson) as BoardMemberInput[];
+        } catch {}
+      }
+      return getNotebookDeck({ boardId, deckId, userId: q.userId, role: q.role, members });
+    },
+  );
+
+  app.post(
+    "/internal/boards/:boardId/notebook/decks/:deckId/cards",
+    { schema: { params: NotebookDeckParam, body: NotebookAddCardBody } },
+    async (request, reply) => {
+      const { boardId, deckId } = request.params as { boardId: string; deckId: string };
+      const body = request.body as {
+        userId: string;
+        role: "teacher" | "student";
+        front: string;
+        back: string;
+        example?: string;
+      };
+      const card = await addNotebookCard({ boardId, deckId, ...body });
+      return reply.code(201).send({ card });
+    },
+  );
+
+  app.patch(
+    "/internal/boards/:boardId/notebook/decks/:deckId/cards/:cardId",
+    { schema: { params: NotebookDeckCardParam, body: NotebookUpdateCardBody } },
+    async (request) => {
+      const { boardId, deckId, cardId } = request.params as { boardId: string; deckId: string; cardId: string };
+      const body = request.body as {
+        userId: string;
+        role: "teacher" | "student";
+        front?: string;
+        back?: string;
+        example?: string;
+      };
+      return { card: await updateNotebookCard({ boardId, deckId, cardId, ...body }) };
+    },
+  );
+
+  app.delete(
+    "/internal/boards/:boardId/notebook/decks/:deckId/cards/:cardId",
+    { schema: { params: NotebookDeckCardParam, querystring: NotebookDeckQuery } },
+    async (request, reply) => {
+      const { boardId, deckId, cardId } = request.params as { boardId: string; deckId: string; cardId: string };
+      const q = request.query as { userId: string; role: "teacher" | "student" };
+      await deleteNotebookCard({ boardId, deckId, cardId, userId: q.userId, role: q.role });
+      return reply.code(204).send();
+    },
+  );
+
+  app.patch(
+    "/internal/boards/:boardId/notebook/decks/:deckId/settings",
+    { schema: { params: NotebookDeckParam, body: NotebookSettingsBody } },
+    async (request) => {
+      const { boardId, deckId } = request.params as { boardId: string; deckId: string };
+      const body = request.body as Parameters<typeof updateNotebookDeckSettings>[0];
+      return updateNotebookDeckSettings({ ...body, boardId, deckId });
+    },
+  );
+
+  app.delete(
+    "/internal/boards/:boardId/notebook/decks/:deckId",
+    { schema: { params: NotebookDeckParam, querystring: NotebookDeckQuery } },
+    async (request, reply) => {
+      const { boardId, deckId } = request.params as { boardId: string; deckId: string };
+      const q = request.query as { userId: string; role: "teacher" | "student" };
+      await deleteNotebookDeck({ boardId, deckId, userId: q.userId, role: q.role });
       return reply.code(204).send();
     },
   );

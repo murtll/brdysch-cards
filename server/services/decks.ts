@@ -1729,3 +1729,327 @@ export async function updateBoardTitleWebhook(boardId: string, boardTitle: strin
     .where("deleted_at", "is", null)
     .execute();
 }
+
+// ---------------------------------------------------------------------------
+// Board Notebook API (per-user floating notebook on a Brdysch board)
+// ---------------------------------------------------------------------------
+
+async function loadNotebookDeckDetail(
+  deck: DeckRow,
+  members: readonly BoardMemberInput[],
+): Promise<{
+  deck: DeckPublic;
+  cards: CardPublic[];
+  recipients: DeckRecipient[];
+}> {
+  if (deck.kind === "board") {
+    return buildBoardDeckView(deck, members);
+  }
+  const cardRows = await db
+    .selectFrom("cards")
+    .selectAll()
+    .where("deck_id", "=", deck.id)
+    .where("deleted_at", "is", null)
+    .orderBy("position", "asc")
+    .orderBy("created_at", "asc")
+    .execute();
+  const cards = cardRows.map((c) => toCardPublic(c, null));
+  return {
+    deck: toDeckPublic(deck, { canEdit: true, cardCount: cards.length, dueCount: cards.length }),
+    cards,
+    recipients: [],
+  };
+}
+
+async function resolveNotebookDeckAccess(
+  boardId: string,
+  deckId: string,
+  userId: string,
+  role: BoardRole,
+): Promise<DeckRow> {
+  const deck = await db
+    .selectFrom("decks")
+    .selectAll()
+    .where("id", "=", deckId)
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  if (!deck) throw new ApiError("not_found");
+
+  if (role === "teacher") {
+    if (deck.kind === "board" && deck.board_id === boardId) return deck;
+    if (deck.kind === "personal" && deck.owner_id === userId) return deck;
+    throw new ApiError("forbidden");
+  }
+
+  // Student notebook strictly edits only that student's own personal decks.
+  if (deck.kind === "personal" && deck.owner_id === userId) return deck;
+  throw new ApiError("forbidden");
+}
+
+export async function listBoardNotebook(input: {
+  boardId: string;
+  userId: string;
+  role: BoardRole;
+  boardTitle?: string;
+  members: readonly BoardMemberInput[];
+}): Promise<{
+  decks: DeckPublic[];
+  activeDeck: { deck: DeckPublic; cards: CardPublic[]; recipients: DeckRecipient[] };
+}> {
+  const now = Date.now();
+  if (input.role === "teacher") {
+    let rows = await db
+      .selectFrom("decks")
+      .selectAll()
+      .where("board_id", "=", input.boardId)
+      .where("kind", "=", "board")
+      .where("deleted_at", "is", null)
+      .orderBy("created_at", "asc")
+      .execute();
+
+    if (rows.length === 0) {
+      const created = await createNotebookDeck({
+        boardId: input.boardId,
+        userId: input.userId,
+        role: "teacher",
+        title: "Vocabulary",
+        boardTitle: input.boardTitle,
+        members: input.members,
+      });
+      return { decks: [created.deck], activeDeck: created };
+    }
+
+    const first = rows[0]!;
+    const activeDeck = await buildBoardDeckView(first, input.members);
+    const decks = rows.map((r) =>
+      toDeckPublic(r, {
+        canEdit: true,
+        cardCount: r.id === first.id ? activeDeck.cards.length : 0,
+        dueCount: r.id === first.id ? activeDeck.cards.length : 0,
+      }),
+    );
+    return { decks, activeDeck };
+  }
+
+  // Student: personal decks owned by userId
+  let rows = await db
+    .selectFrom("decks")
+    .selectAll()
+    .where("kind", "=", "personal")
+    .where("owner_id", "=", input.userId)
+    .where("deleted_at", "is", null)
+    .orderBy("created_at", "asc")
+    .execute();
+
+  if (rows.length === 0) {
+    const defaultTitle = input.boardTitle?.trim() ? `${input.boardTitle.trim()} Notes` : "My vocabulary";
+    const created = await createNotebookDeck({
+      boardId: input.boardId,
+      userId: input.userId,
+      role: "student",
+      title: defaultTitle.slice(0, 120),
+      boardTitle: input.boardTitle,
+      members: input.members,
+    });
+    return { decks: [created.deck], activeDeck: created };
+  }
+
+  const stats = await deckStatsForUser(
+    input.userId,
+    rows.map((r) => r.id),
+    now,
+  );
+  const first = rows[0]!;
+  const activeDeck = await loadNotebookDeckDetail(first, input.members);
+  const decks = rows.map((r) => {
+    const s = stats.get(r.id) ?? { cardCount: 0, dueCount: 0 };
+    return toDeckPublic(r, { canEdit: true, ...s });
+  });
+  return { decks, activeDeck };
+}
+
+export async function createNotebookDeck(input: {
+  boardId: string;
+  userId: string;
+  role: BoardRole;
+  title: string;
+  boardTitle?: string;
+  language?: string;
+  members: readonly BoardMemberInput[];
+}): Promise<{ deck: DeckPublic; cards: CardPublic[]; recipients: DeckRecipient[] }> {
+  const title = input.title.trim().slice(0, 120);
+  if (title === "") throw new ApiError("validation_error", "Deck title is required");
+  const language = (input.language ?? "en-US").trim().slice(0, 20) || "en-US";
+  const now = Date.now();
+  const deckId = newId();
+
+  if (input.role === "teacher") {
+    const deck = await withTransaction(async (trx) => {
+      const row: DeckRow = {
+        id: deckId,
+        kind: "board",
+        owner_id: input.userId,
+        title,
+        description: "",
+        language,
+        srs_settings: null,
+        source_deck_id: null,
+        board_id: input.boardId,
+        board_title: (input.boardTitle ?? "").trim().slice(0, 120),
+        widget_element_id: deckId,
+        recipient_mode: "all_students",
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      };
+      await trx.insertInto("decks").values(row).execute();
+      await reconcileDeckRecipientsInTrx(trx, row, input.members, now);
+      return row;
+    });
+    return buildBoardDeckView(deck, input.members);
+  }
+
+  const row: DeckRow = {
+    id: deckId,
+    kind: "personal",
+    owner_id: input.userId,
+    title,
+    description: "",
+    language,
+    srs_settings: null,
+    source_deck_id: null,
+    board_id: null,
+    board_title: "",
+    widget_element_id: null,
+    recipient_mode: "custom",
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+  };
+  await db.insertInto("decks").values(row).execute();
+  return {
+    deck: toDeckPublic(row, { canEdit: true, cardCount: 0, dueCount: 0 }),
+    cards: [],
+    recipients: [],
+  };
+}
+
+export async function getNotebookDeck(input: {
+  boardId: string;
+  deckId: string;
+  userId: string;
+  role: BoardRole;
+  members: readonly BoardMemberInput[];
+}) {
+  const deck = await resolveNotebookDeckAccess(input.boardId, input.deckId, input.userId, input.role);
+  return loadNotebookDeckDetail(deck, input.members);
+}
+
+export async function addNotebookCard(input: {
+  boardId: string;
+  deckId: string;
+  userId: string;
+  role: BoardRole;
+  front: string;
+  back: string;
+  example?: string;
+}): Promise<CardPublic> {
+  const deck = await resolveNotebookDeckAccess(input.boardId, input.deckId, input.userId, input.role);
+  return insertCardRecord(deck.id, input.userId, {
+    front: input.front,
+    back: input.back,
+    example: input.example,
+  });
+}
+
+export async function updateNotebookCard(input: {
+  boardId: string;
+  deckId: string;
+  cardId: string;
+  userId: string;
+  role: BoardRole;
+  front?: string;
+  back?: string;
+  example?: string;
+}): Promise<CardPublic> {
+  const deck = await resolveNotebookDeckAccess(input.boardId, input.deckId, input.userId, input.role);
+  const card = await db
+    .selectFrom("cards")
+    .selectAll()
+    .where("id", "=", input.cardId)
+    .where("deck_id", "=", deck.id)
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  if (!card) throw new ApiError("not_found");
+  return updateCardRecord(card, { front: input.front, back: input.back, example: input.example });
+}
+
+export async function deleteNotebookCard(input: {
+  boardId: string;
+  deckId: string;
+  cardId: string;
+  userId: string;
+  role: BoardRole;
+}): Promise<void> {
+  const deck = await resolveNotebookDeckAccess(input.boardId, input.deckId, input.userId, input.role);
+  const now = Date.now();
+  await withTransaction(async (trx) => {
+    const res = await trx
+      .updateTable("cards")
+      .set({ deleted_at: now, updated_at: now })
+      .where("id", "=", input.cardId)
+      .where("deck_id", "=", deck.id)
+      .where("deleted_at", "is", null)
+      .executeTakeFirst();
+    if (Number(res.numUpdatedRows) === 0) throw new ApiError("not_found");
+    await trx.updateTable("decks").set({ updated_at: now }).where("id", "=", deck.id).execute();
+  });
+}
+
+export async function updateNotebookDeckSettings(input: {
+  boardId: string;
+  deckId: string;
+  userId: string;
+  role: BoardRole;
+  title?: string;
+  boardTitle?: string;
+  language?: string;
+  recipientMode?: RecipientMode;
+  selectedUserIds?: readonly string[];
+  members: readonly BoardMemberInput[];
+}) {
+  const deck = await resolveNotebookDeckAccess(input.boardId, input.deckId, input.userId, input.role);
+  if (deck.kind === "board" && deck.widget_element_id) {
+    return updateBoardDeckSettings({
+      boardId: input.boardId,
+      widgetElementId: deck.widget_element_id,
+      title: input.title,
+      boardTitle: input.boardTitle,
+      language: input.language,
+      recipientMode: input.recipientMode,
+      selectedUserIds: input.selectedUserIds,
+      members: input.members,
+    });
+  }
+
+  const updated = await updateDeckMeta(input.userId, deck.id, {
+    title: input.title,
+    language: input.language,
+  });
+  const detail = await getUserDeckWithCards(input.userId, deck.id);
+  return { deck: updated, cards: detail.cards, recipients: [] as DeckRecipient[] };
+}
+
+export async function deleteNotebookDeck(input: {
+  boardId: string;
+  deckId: string;
+  userId: string;
+  role: BoardRole;
+}): Promise<void> {
+  const deck = await resolveNotebookDeckAccess(input.boardId, input.deckId, input.userId, input.role);
+  if (deck.kind === "board") {
+    await archiveBoardDecksWebhook(input.boardId, deck.widget_element_id ?? undefined);
+    return;
+  }
+  await deletePersonalDeck(input.userId, deck.id);
+}

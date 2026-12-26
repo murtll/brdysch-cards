@@ -320,4 +320,59 @@ describe("brdysch-cards API", () => {
     expect(unmark.json().progress.learned).toBe(false);
     expect(unmark.json().progress.easyStreak).toBe(0);
   });
+
+  it("isolates student notebooks into personal decks while teacher notebook decks sync to all students", async () => {
+    const members = [
+      { userId: "teacher-1", role: "teacher" },
+      { userId: "student-1", role: "student" },
+      { userId: "student-2", role: "student" },
+    ];
+    const teacherNb = await app.inject({
+      method: "GET",
+      url: `/internal/boards/board-nb/notebook?userId=teacher-1&role=teacher&boardTitle=German%20A1&membersJson=${encodeURIComponent(JSON.stringify(members))}`,
+    });
+    expect(teacherNb.statusCode).toBe(200);
+    const tDeckId = teacherNb.json().activeDeck.deck.id as string;
+    expect(teacherNb.json().activeDeck.deck.kind).toBe("board");
+    expect(teacherNb.json().activeDeck.deck.boardTitle).toBe("German A1");
+
+    // Teacher adds a word -> student-2 gets it read-only
+    await app.inject({
+      method: "POST",
+      url: `/internal/boards/board-nb/notebook/decks/${tDeckId}/cards`,
+      payload: { userId: "teacher-1", role: "teacher", front: "das Haus", back: "дом" },
+    });
+    const s2View = await app.inject({ method: "GET", url: `/api/decks/${tDeckId}`, headers: authHeader("student-2") });
+    expect(s2View.statusCode).toBe(200);
+    expect(s2View.json().cards).toHaveLength(1);
+    expect(s2View.json().deck.canEdit).toBe(false);
+
+    // Student-1 opens their own notebook -> gets an editable personal deck private to student-1
+    const s1Nb = await app.inject({
+      method: "GET",
+      url: `/internal/boards/board-nb/notebook?userId=student-1&role=student&boardTitle=German%20A1&membersJson=${encodeURIComponent(JSON.stringify(members))}`,
+    });
+    expect(s1Nb.statusCode).toBe(200);
+    const s1DeckId = s1Nb.json().activeDeck.deck.id as string;
+    expect(s1Nb.json().activeDeck.deck.kind).toBe("personal");
+    expect(s1Nb.json().activeDeck.deck.canEdit).toBe(true);
+
+    await app.inject({
+      method: "POST",
+      url: `/internal/boards/board-nb/notebook/decks/${s1DeckId}/cards`,
+      payload: { userId: "student-1", role: "student", front: "die Katze", back: "кошка" },
+    });
+
+    // Student-2 does NOT see student-1 personal notebook deck
+    const s2Decks = await app.inject({ method: "GET", url: "/api/decks", headers: authHeader("student-2") });
+    expect(s2Decks.json().decks.some((d: { id: string }) => d.id === s1DeckId)).toBe(false);
+
+    // Student-1 cannot mutate teacher board deck via notebook endpoint
+    const forbidden = await app.inject({
+      method: "POST",
+      url: `/internal/boards/board-nb/notebook/decks/${tDeckId}/cards`,
+      payload: { userId: "student-1", role: "student", front: "hack", back: "x" },
+    });
+    expect(forbidden.statusCode).toBe(403);
+  });
 });

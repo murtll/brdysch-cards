@@ -174,3 +174,62 @@ export const UpdateBoardDeckMetaBody = Type.Object({
 export const UpdateBoardMetaBody = Type.Object({
   boardTitle: Type.String({ minLength: 1, maxLength: 120 }),
 });
+
+export const NotebookQuery = Type.Object({
+  userId: Type.String({ minLength: 1, maxLength: 128 }),
+  role: Type.Union([Type.Literal("teacher"), Type.Literal("student")]),
+  boardTitle: Type.Optional(Type.String({ maxLength: 120 })),
+  membersJson: Type.Optional(Type.String()),
+});
+
+export const NotebookCreateDeckBody = Type.Object({
+  userId: Type.String({ minLength: 1, maxLength: 128 }),
+  role: Type.Union([Type.Literal("teacher"), Type.Literal("student")]),
+  title: Type.String({ minLength: 1, maxLength: 120 }),
+  boardTitle: Type.Optional(Type.String({ maxLength: 120 })),
+  language: Type.Optional(Type.String({ minLength: 2, maxLength: 20 })),
+  members: Type.Array(BoardMemberSchema, { maxItems: 500 }),
+});
+
+export const NotebookDeckParam = Type.Object({
+  boardId: Type.String({ minLength: 1, maxLength: 128 }),
+  deckId: Type.String({ minLength: 1, maxLength: 128 }),
+});
+
+export const NotebookDeckCardParam = Type.Object({
+  boardId: Type.String({ minLength: 1, maxLength: 128 }),
+  deckId: Type.String({ minLength: 1, maxLength: 128 }),
+  cardId: Type.String({ minLength: 1, maxLength: 128 }),
+});
+
+export const NotebookDeckQuery = Type.Object({
+  userId: Type.String({ minLength: 1, maxLength: 128 }),
+  role: Type.Union([Type.Literal("teacher"), Type.Literal("student")]),
+});
+
+export const NotebookAddCardBody = Type.Object({
+  userId: Type.String({ minLength: 1, maxLength: 128 }),
+  role: Type.Union([Type.Literal("teacher"), Type.Literal("student")]),
+  front: Type.String({ minLength: 1, maxLength: 500 }),
+  back: Type.String({ minLength: 1, maxLength: 500 }),
+  example: Type.Optional(Type.String({ maxLength: 1000 })),
+});
+
+export const NotebookUpdateCardBody = Type.Object({
+  userId: Type.String({ minLength: 1, maxLength: 128 }),
+  role: Type.Union([Type.Literal("teacher"), Type.Literal("student")]),
+  front: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+  back: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+  example: Type.Optional(Type.String({ maxLength: 1000 })),
+});
+
+export const NotebookSettingsBody = Type.Object({
+  userId: Type.String({ minLength: 1, maxLength: 128 }),
+  role: Type.Union([Type.Literal("teacher"), Type.Literal("student")]),
+  title: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+  boardTitle: Type.Optional(Type.String({ maxLength: 120 })),
+  language: Type.Optional(Type.String({ minLength: 2, maxLength: 20 })),
+  recipientMode: Type.Optional(Type.Union([Type.Literal("all_students"), Type.Literal("custom")])),
+  selectedUserIds: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 500 })),
+  members: Type.Array(BoardMemberSchema, { maxItems: 500 }),
+});
