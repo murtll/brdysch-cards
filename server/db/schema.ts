@@ -11,6 +11,7 @@ export interface DecksTable {
   srs_settings: SrsSettings | null;
   source_deck_id: string | null;
   board_id: string | null;
+  board_title: Generated<string>;
   widget_element_id: string | null;
   recipient_mode: Generated<RecipientMode>;
   created_at: number;

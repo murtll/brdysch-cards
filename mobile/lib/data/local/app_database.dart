@@ -20,6 +20,7 @@ class LocalDecks extends Table {
   TextColumn get srsSettingsJson => text().withDefault(const Constant('{}'))();
   TextColumn get sourceDeckId => text().nullable()();
   TextColumn get boardId => text().nullable()();
+  TextColumn get boardTitle => text().nullable()();
   TextColumn get recipientMode => text().withDefault(const Constant('custom'))();
   BoolColumn get canEdit => boolean().withDefault(const Constant(true))();
   BoolColumn get syncPending => boolean().withDefault(const Constant(false))();
@@ -87,6 +88,7 @@ class DeckView {
     this.srsSettings = DeckSrsSettings.defaults,
     required this.sourceDeckId,
     required this.boardId,
+    this.boardTitle,
     required this.recipientMode,
     required this.canEdit,
     required this.updatedAt,
@@ -103,6 +105,7 @@ class DeckView {
   final DeckSrsSettings srsSettings;
   final String? sourceDeckId;
   final String? boardId;
+  final String? boardTitle;
   final String recipientMode;
   final bool canEdit;
   final int updatedAt;
@@ -147,7 +150,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -160,6 +163,9 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(localProgress, localProgress.easyStreak);
             await m.addColumn(localProgress, localProgress.learned);
             await m.addColumn(localProgress, localProgress.learnedSyncPending);
+          }
+          if (from < 4) {
+            await m.addColumn(localDecks, localDecks.boardTitle);
           }
         },
       );
@@ -204,6 +210,7 @@ class AppDatabase extends _$AppDatabase {
             srsSettings: DeckSrsSettings.decode(d.srsSettingsJson),
             sourceDeckId: d.sourceDeckId,
             boardId: d.boardId,
+            boardTitle: d.boardTitle,
             recipientMode: d.recipientMode,
             canEdit: d.canEdit,
             updatedAt: d.updatedAt,
@@ -763,10 +770,12 @@ class AppDatabase extends _$AppDatabase {
             srsSettingsJson: Value(DeckSrsSettings.fromJson(d['srsSettings'] as Map<String, dynamic>?).encode()),
             sourceDeckId: Value(d['sourceDeckId'] as String?),
             boardId: Value(d['boardId'] as String?),
+            boardTitle: Value(d['boardTitle'] as String?),
             recipientMode: Value((d['recipientMode'] as String?) ?? 'custom'),
             canEdit: Value((d['canEdit'] as bool?) ?? false),
             syncPending: const Value(false),
             updatedAt: (d['updatedAt'] as num).toInt(),
+            deletedAt: const Value(null),
           ),
         );
       }

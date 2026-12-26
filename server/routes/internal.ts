@@ -9,7 +9,9 @@ import {
   ensureBoardDeck,
   syncBoardMembersWebhook,
   updateBoardDeckCard,
+  updateBoardDeckMeta,
   updateBoardDeckSettings,
+  updateBoardTitleWebhook,
 } from "../services/decks";
 import {
   AddBoardCardBody,
@@ -18,6 +20,8 @@ import {
   BOARD_WIDGET_PARAM,
   EnsureBoardDeckBody,
   SyncBoardMembersBody,
+  UpdateBoardDeckMetaBody,
+  UpdateBoardMetaBody,
   USER_PARAM,
   UpdateBoardDeckSettingsBody,
   UpdateCardBody,
@@ -35,6 +39,7 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
       boardId: string;
       widgetElementId: string;
       title: string;
+      boardTitle?: string;
       language?: string;
       createdBy: string;
       members: BoardMemberInput[];
@@ -49,6 +54,7 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
       const { boardId, widgetElementId } = request.params as { boardId: string; widgetElementId: string };
       const body = request.body as {
         title?: string;
+        boardTitle?: string;
         language?: string;
         recipientMode?: RecipientMode;
         selectedUserIds?: string[];
@@ -93,6 +99,28 @@ export async function internalRoutes(app: FastifyInstance): Promise<void> {
         cardId: string;
       };
       await deleteBoardDeckCard({ boardId, widgetElementId, cardId });
+      return reply.code(204).send();
+    },
+  );
+
+  app.patch(
+    "/internal/board-decks/:boardId/:widgetElementId/meta",
+    { schema: { params: BOARD_WIDGET_PARAM, body: UpdateBoardDeckMetaBody } },
+    async (request, reply) => {
+      const { boardId, widgetElementId } = request.params as { boardId: string; widgetElementId: string };
+      const body = request.body as { title?: string; boardTitle?: string };
+      await updateBoardDeckMeta({ boardId, widgetElementId, ...body });
+      return reply.code(204).send();
+    },
+  );
+
+  app.post(
+    "/internal/boards/:boardId/meta",
+    { schema: { params: BOARD_PARAM, body: UpdateBoardMetaBody } },
+    async (request, reply) => {
+      const { boardId } = request.params as { boardId: string };
+      const { boardTitle } = request.body as { boardTitle: string };
+      await updateBoardTitleWebhook(boardId, boardTitle);
       return reply.code(204).send();
     },
   );

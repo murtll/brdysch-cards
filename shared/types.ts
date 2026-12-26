@@ -45,6 +45,7 @@ export interface DeckPublic {
   srsSettings: SrsSettings;
   sourceDeckId: Id | null;
   boardId: Id | null;
+  boardTitle: string | null;
   widgetElementId: Id | null;
   recipientMode: RecipientMode;
   canEdit: boolean;

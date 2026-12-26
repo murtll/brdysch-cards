@@ -140,6 +140,7 @@ export const EnsureBoardDeckBody = Type.Object({
   boardId: Type.String({ minLength: 1, maxLength: 128 }),
   widgetElementId: Type.String({ minLength: 1, maxLength: 128 }),
   title: Type.String({ minLength: 1, maxLength: 120 }),
+  boardTitle: Type.Optional(Type.String({ maxLength: 120 })),
   language: Type.Optional(Type.String({ minLength: 2, maxLength: 20 })),
   createdBy: Type.String({ minLength: 1, maxLength: 128 }),
   members: Type.Array(BoardMemberSchema, { maxItems: 500 }),
@@ -147,6 +148,7 @@ export const EnsureBoardDeckBody = Type.Object({
 
 export const UpdateBoardDeckSettingsBody = Type.Object({
   title: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+  boardTitle: Type.Optional(Type.String({ maxLength: 120 })),
   language: Type.Optional(Type.String({ minLength: 2, maxLength: 20 })),
   recipientMode: Type.Optional(Type.Union([Type.Literal("all_students"), Type.Literal("custom")])),
   selectedUserIds: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 500 })),
@@ -162,4 +164,13 @@ export const AddBoardCardBody = Type.Object({
 
 export const SyncBoardMembersBody = Type.Object({
   members: Type.Array(BoardMemberSchema, { maxItems: 500 }),
+});
+
+export const UpdateBoardDeckMetaBody = Type.Object({
+  title: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+  boardTitle: Type.Optional(Type.String({ maxLength: 120 })),
+});
+
+export const UpdateBoardMetaBody = Type.Object({
+  boardTitle: Type.String({ minLength: 1, maxLength: 120 }),
 });

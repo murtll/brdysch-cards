@@ -199,36 +199,39 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
               child: const Text('Import CSV into deck'),
             ),
           ],
-          if (!deck.isBoard && deck.canEdit)
-            CupertinoActionSheetAction(
-              isDestructiveAction: true,
-              onPressed: () async {
-                Navigator.of(ctx).pop();
-                final confirmed = await showCupertinoDialog<bool>(
-                  context: context,
-                  builder: (dCtx) => CupertinoAlertDialog(
-                    title: const Text('Delete deck?'),
-                    content: Text('“${deck.title}” and its cards will be deleted.'),
-                    actions: [
-                      CupertinoDialogAction(
-                        onPressed: () => Navigator.of(dCtx).pop(false),
-                        child: const Text('Cancel'),
-                      ),
-                      CupertinoDialogAction(
-                        isDestructiveAction: true,
-                        onPressed: () => Navigator.of(dCtx).pop(true),
-                        child: const Text('Delete'),
-                      ),
-                    ],
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              final confirmed = await showCupertinoDialog<bool>(
+                context: context,
+                builder: (dCtx) => CupertinoAlertDialog(
+                  title: Text(deck.isBoard ? 'Remove board deck?' : 'Delete deck?'),
+                  content: Text(
+                    deck.isBoard
+                        ? '“${deck.title}” will be removed from your app, while staying available for other board members.'
+                        : '“${deck.title}” and its cards will be deleted.',
                   ),
-                );
-                if (confirmed == true) {
-                  await widget.controller.deleteDeck(deck.id);
-                  if (mounted) Navigator.of(context).pop();
-                }
-              },
-              child: const Text('Delete deck'),
-            ),
+                  actions: [
+                    CupertinoDialogAction(
+                      onPressed: () => Navigator.of(dCtx).pop(false),
+                      child: const Text('Cancel'),
+                    ),
+                    CupertinoDialogAction(
+                      isDestructiveAction: true,
+                      onPressed: () => Navigator.of(dCtx).pop(true),
+                      child: Text(deck.isBoard ? 'Remove' : 'Delete'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed == true) {
+                await widget.controller.deleteDeck(deck.id);
+                if (mounted) Navigator.of(context).pop();
+              }
+            },
+            child: Text(deck.isBoard ? 'Remove from my decks' : 'Delete deck'),
+          ),
         ],
         cancelButton: CupertinoActionSheetAction(
           isDefaultAction: true,
@@ -321,7 +324,7 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'From a Brdysch board (read-only).',
+                              deck.boardTitle != null && deck.boardTitle!.isNotEmpty ? 'From board “${deck.boardTitle}” (read-only).' : 'From a Brdysch board (read-only).',
                               style: TextStyle(fontSize: 12, color: c.inkMuted),
                             ),
                           ),

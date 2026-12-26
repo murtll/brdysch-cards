@@ -65,6 +65,7 @@ describe("brdysch-cards API", () => {
         boardId: "board-1",
         widgetElementId: "el-1",
         title: "Lesson 1 Vocab",
+        boardTitle: "English Club",
         createdBy: "teacher-1",
         members: [
           { userId: "teacher-1", role: "teacher" },
@@ -100,6 +101,7 @@ describe("brdysch-cards API", () => {
     expect(s1Decks.json().decks).toHaveLength(1);
     expect(s1Decks.json().decks[0].canEdit).toBe(false);
     expect(s1Decks.json().decks[0].cardCount).toBe(1);
+    expect(s1Decks.json().decks[0].boardTitle).toBe("English Club");
 
     // 3. Student-1 cannot edit or add cards to the board deck directly
     const s1EditAttempt = await app.inject({
@@ -146,6 +148,27 @@ describe("brdysch-cards API", () => {
     expect(s2Deck.json().cards).toHaveLength(1);
     expect(s2Deck.json().cards[0].front).toBe("serendipity");
 
+    // 5b. Renaming widget or board propagates title & boardTitle immediately
+    const renameWidget = await app.inject({
+      method: "PATCH",
+      url: "/internal/board-decks/board-1/el-1/meta",
+      payload: { title: "Unit 2 Words" },
+    });
+    expect(renameWidget.statusCode).toBe(204);
+    const renameBoard = await app.inject({
+      method: "POST",
+      url: "/internal/boards/board-1/meta",
+      payload: { boardTitle: "German Club" },
+    });
+    expect(renameBoard.statusCode).toBe(204);
+    const s2Renamed = await app.inject({
+      method: "GET",
+      url: `/api/decks/${boardDeckId}`,
+      headers: authHeader("student-2"),
+    });
+    expect(s2Renamed.json().deck.title).toBe("Unit 2 Words");
+    expect(s2Renamed.json().deck.boardTitle).toBe("German Club");
+
     // 6. Teacher enables "include self" in widget settings -> teacher now sees deck & canEdit = true
     const settingsRes = await app.inject({
       method: "PATCH",
@@ -164,6 +187,30 @@ describe("brdysch-cards API", () => {
     const teacherDecksAfter = await app.inject({ method: "GET", url: "/api/decks", headers: authHeader("teacher-1") });
     expect(teacherDecksAfter.json().decks).toHaveLength(1);
     expect(teacherDecksAfter.json().decks[0].canEdit).toBe(true);
+
+    // 6b. Teacher can also unsubscribe/remove board deck for themselves without affecting student-1 or student-2
+    const teacherLeave = await app.inject({
+      method: "DELETE",
+      url: `/api/decks/${boardDeckId}`,
+      headers: authHeader("teacher-1"),
+    });
+    expect(teacherLeave.statusCode).toBe(204);
+    const teacherAfterLeave = await app.inject({ method: "GET", url: "/api/decks", headers: authHeader("teacher-1") });
+    expect(teacherAfterLeave.json().decks).toHaveLength(0);
+    // Re-syncing board members does not re-add unsubscribed user, and student-2 still has the deck
+    await app.inject({
+      method: "POST",
+      url: "/internal/boards/board-1/members/sync",
+      payload: {
+        members: [
+          { userId: "teacher-1", role: "teacher" },
+          { userId: "student-1", role: "student" },
+          { userId: "student-2", role: "student" },
+        ],
+      },
+    });
+    const s2StillHas = await app.inject({ method: "GET", url: "/api/decks", headers: authHeader("student-2") });
+    expect(s2StillHas.json().decks.some((d: { id: string }) => d.id === boardDeckId)).toBe(true);
 
     // 7. Student-2 explicitly copies the board deck to personal -> gets editable copy
     const s2Copy = await app.inject({

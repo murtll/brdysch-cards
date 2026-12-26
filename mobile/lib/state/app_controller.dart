@@ -63,6 +63,32 @@ class AppController extends ChangeNotifier {
 
   String newId() => _uuid.v4();
 
+  Future<String?> _readToken() async {
+    try {
+      final v = await _storage.read(key: _tokenKey);
+      if (v != null && v.isNotEmpty) return v;
+    } catch (e) {
+      debugPrint('SecureStorage read fallback: $e');
+    }
+    return _prefs?.getString(_tokenKey);
+  }
+
+  Future<void> _writeToken(String token) async {
+    try {
+      await _storage.write(key: _tokenKey, value: token);
+    } catch (e) {
+      debugPrint('SecureStorage write fallback: $e');
+    }
+    await _prefs?.setString(_tokenKey, token);
+  }
+
+  Future<void> _deleteToken() async {
+    try {
+      await _storage.delete(key: _tokenKey);
+    } catch (_) {}
+    await _prefs?.remove(_tokenKey);
+  }
+
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     final idUrl = _prefs?.getString(_idUrlKey) ?? defaultIdUrl;
@@ -73,7 +99,7 @@ class AppController extends ChangeNotifier {
     if (themeStr == 'dark') _themeMode = ThemeMode.dark;
 
     final cachedUserRaw = _prefs?.getString(_userKey);
-    final token = await _storage.read(key: _tokenKey);
+    final token = await _readToken();
     if (token != null && token.isNotEmpty) {
       _token = token;
       if (cachedUserRaw != null) {
@@ -180,7 +206,7 @@ class AppController extends ChangeNotifier {
   Future<void> _completeAuth(AuthSessionResult res) async {
     _user = res.user;
     _token = res.token;
-    await _storage.write(key: _tokenKey, value: res.token);
+    await _writeToken(res.token);
     await _prefs?.setString(_userKey, jsonEncode(res.user.toJson()));
     if (res.user.theme == 'dark' || res.user.theme == 'light') {
       _themeMode = res.user.theme == 'dark' ? ThemeMode.dark : ThemeMode.light;
@@ -203,7 +229,7 @@ class AppController extends ChangeNotifier {
     _user = null;
     _token = null;
     _lastSyncError = null;
-    await _storage.delete(key: _tokenKey);
+    await _deleteToken();
     await _prefs?.remove(_userKey);
     notifyListeners();
   }

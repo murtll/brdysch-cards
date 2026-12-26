@@ -66,6 +66,12 @@ class $LocalDecksTable extends LocalDecks
   late final GeneratedColumn<String> boardId = GeneratedColumn<String>(
       'board_id', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _boardTitleMeta =
+      const VerificationMeta('boardTitle');
+  @override
+  late final GeneratedColumn<String> boardTitle = GeneratedColumn<String>(
+      'board_title', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _recipientModeMeta =
       const VerificationMeta('recipientMode');
   @override
@@ -117,6 +123,7 @@ class $LocalDecksTable extends LocalDecks
         srsSettingsJson,
         sourceDeckId,
         boardId,
+        boardTitle,
         recipientMode,
         canEdit,
         syncPending,
@@ -182,6 +189,12 @@ class $LocalDecksTable extends LocalDecks
       context.handle(_boardIdMeta,
           boardId.isAcceptableOrUnknown(data['board_id']!, _boardIdMeta));
     }
+    if (data.containsKey('board_title')) {
+      context.handle(
+          _boardTitleMeta,
+          boardTitle.isAcceptableOrUnknown(
+              data['board_title']!, _boardTitleMeta));
+    }
     if (data.containsKey('recipient_mode')) {
       context.handle(
           _recipientModeMeta,
@@ -235,6 +248,8 @@ class $LocalDecksTable extends LocalDecks
           .read(DriftSqlType.string, data['${effectivePrefix}source_deck_id']),
       boardId: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}board_id']),
+      boardTitle: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}board_title']),
       recipientMode: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}recipient_mode'])!,
       canEdit: attachedDatabase.typeMapping
@@ -264,6 +279,7 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
   final String srsSettingsJson;
   final String? sourceDeckId;
   final String? boardId;
+  final String? boardTitle;
   final String recipientMode;
   final bool canEdit;
   final bool syncPending;
@@ -279,6 +295,7 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
       required this.srsSettingsJson,
       this.sourceDeckId,
       this.boardId,
+      this.boardTitle,
       required this.recipientMode,
       required this.canEdit,
       required this.syncPending,
@@ -299,6 +316,9 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
     }
     if (!nullToAbsent || boardId != null) {
       map['board_id'] = Variable<String>(boardId);
+    }
+    if (!nullToAbsent || boardTitle != null) {
+      map['board_title'] = Variable<String>(boardTitle);
     }
     map['recipient_mode'] = Variable<String>(recipientMode);
     map['can_edit'] = Variable<bool>(canEdit);
@@ -325,6 +345,9 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
       boardId: boardId == null && nullToAbsent
           ? const Value.absent()
           : Value(boardId),
+      boardTitle: boardTitle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(boardTitle),
       recipientMode: Value(recipientMode),
       canEdit: Value(canEdit),
       syncPending: Value(syncPending),
@@ -348,6 +371,7 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
       srsSettingsJson: serializer.fromJson<String>(json['srsSettingsJson']),
       sourceDeckId: serializer.fromJson<String?>(json['sourceDeckId']),
       boardId: serializer.fromJson<String?>(json['boardId']),
+      boardTitle: serializer.fromJson<String?>(json['boardTitle']),
       recipientMode: serializer.fromJson<String>(json['recipientMode']),
       canEdit: serializer.fromJson<bool>(json['canEdit']),
       syncPending: serializer.fromJson<bool>(json['syncPending']),
@@ -368,6 +392,7 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
       'srsSettingsJson': serializer.toJson<String>(srsSettingsJson),
       'sourceDeckId': serializer.toJson<String?>(sourceDeckId),
       'boardId': serializer.toJson<String?>(boardId),
+      'boardTitle': serializer.toJson<String?>(boardTitle),
       'recipientMode': serializer.toJson<String>(recipientMode),
       'canEdit': serializer.toJson<bool>(canEdit),
       'syncPending': serializer.toJson<bool>(syncPending),
@@ -386,6 +411,7 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
           String? srsSettingsJson,
           Value<String?> sourceDeckId = const Value.absent(),
           Value<String?> boardId = const Value.absent(),
+          Value<String?> boardTitle = const Value.absent(),
           String? recipientMode,
           bool? canEdit,
           bool? syncPending,
@@ -402,6 +428,7 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
         sourceDeckId:
             sourceDeckId.present ? sourceDeckId.value : this.sourceDeckId,
         boardId: boardId.present ? boardId.value : this.boardId,
+        boardTitle: boardTitle.present ? boardTitle.value : this.boardTitle,
         recipientMode: recipientMode ?? this.recipientMode,
         canEdit: canEdit ?? this.canEdit,
         syncPending: syncPending ?? this.syncPending,
@@ -424,6 +451,8 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
           ? data.sourceDeckId.value
           : this.sourceDeckId,
       boardId: data.boardId.present ? data.boardId.value : this.boardId,
+      boardTitle:
+          data.boardTitle.present ? data.boardTitle.value : this.boardTitle,
       recipientMode: data.recipientMode.present
           ? data.recipientMode.value
           : this.recipientMode,
@@ -447,6 +476,7 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
           ..write('srsSettingsJson: $srsSettingsJson, ')
           ..write('sourceDeckId: $sourceDeckId, ')
           ..write('boardId: $boardId, ')
+          ..write('boardTitle: $boardTitle, ')
           ..write('recipientMode: $recipientMode, ')
           ..write('canEdit: $canEdit, ')
           ..write('syncPending: $syncPending, ')
@@ -467,6 +497,7 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
       srsSettingsJson,
       sourceDeckId,
       boardId,
+      boardTitle,
       recipientMode,
       canEdit,
       syncPending,
@@ -485,6 +516,7 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
           other.srsSettingsJson == this.srsSettingsJson &&
           other.sourceDeckId == this.sourceDeckId &&
           other.boardId == this.boardId &&
+          other.boardTitle == this.boardTitle &&
           other.recipientMode == this.recipientMode &&
           other.canEdit == this.canEdit &&
           other.syncPending == this.syncPending &&
@@ -502,6 +534,7 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
   final Value<String> srsSettingsJson;
   final Value<String?> sourceDeckId;
   final Value<String?> boardId;
+  final Value<String?> boardTitle;
   final Value<String> recipientMode;
   final Value<bool> canEdit;
   final Value<bool> syncPending;
@@ -518,6 +551,7 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
     this.srsSettingsJson = const Value.absent(),
     this.sourceDeckId = const Value.absent(),
     this.boardId = const Value.absent(),
+    this.boardTitle = const Value.absent(),
     this.recipientMode = const Value.absent(),
     this.canEdit = const Value.absent(),
     this.syncPending = const Value.absent(),
@@ -535,6 +569,7 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
     this.srsSettingsJson = const Value.absent(),
     this.sourceDeckId = const Value.absent(),
     this.boardId = const Value.absent(),
+    this.boardTitle = const Value.absent(),
     this.recipientMode = const Value.absent(),
     this.canEdit = const Value.absent(),
     this.syncPending = const Value.absent(),
@@ -556,6 +591,7 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
     Expression<String>? srsSettingsJson,
     Expression<String>? sourceDeckId,
     Expression<String>? boardId,
+    Expression<String>? boardTitle,
     Expression<String>? recipientMode,
     Expression<bool>? canEdit,
     Expression<bool>? syncPending,
@@ -573,6 +609,7 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
       if (srsSettingsJson != null) 'srs_settings_json': srsSettingsJson,
       if (sourceDeckId != null) 'source_deck_id': sourceDeckId,
       if (boardId != null) 'board_id': boardId,
+      if (boardTitle != null) 'board_title': boardTitle,
       if (recipientMode != null) 'recipient_mode': recipientMode,
       if (canEdit != null) 'can_edit': canEdit,
       if (syncPending != null) 'sync_pending': syncPending,
@@ -592,6 +629,7 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
       Value<String>? srsSettingsJson,
       Value<String?>? sourceDeckId,
       Value<String?>? boardId,
+      Value<String?>? boardTitle,
       Value<String>? recipientMode,
       Value<bool>? canEdit,
       Value<bool>? syncPending,
@@ -608,6 +646,7 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
       srsSettingsJson: srsSettingsJson ?? this.srsSettingsJson,
       sourceDeckId: sourceDeckId ?? this.sourceDeckId,
       boardId: boardId ?? this.boardId,
+      boardTitle: boardTitle ?? this.boardTitle,
       recipientMode: recipientMode ?? this.recipientMode,
       canEdit: canEdit ?? this.canEdit,
       syncPending: syncPending ?? this.syncPending,
@@ -647,6 +686,9 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
     if (boardId.present) {
       map['board_id'] = Variable<String>(boardId.value);
     }
+    if (boardTitle.present) {
+      map['board_title'] = Variable<String>(boardTitle.value);
+    }
     if (recipientMode.present) {
       map['recipient_mode'] = Variable<String>(recipientMode.value);
     }
@@ -680,6 +722,7 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
           ..write('srsSettingsJson: $srsSettingsJson, ')
           ..write('sourceDeckId: $sourceDeckId, ')
           ..write('boardId: $boardId, ')
+          ..write('boardTitle: $boardTitle, ')
           ..write('recipientMode: $recipientMode, ')
           ..write('canEdit: $canEdit, ')
           ..write('syncPending: $syncPending, ')
@@ -2178,6 +2221,7 @@ typedef $$LocalDecksTableCreateCompanionBuilder = LocalDecksCompanion Function({
   Value<String> srsSettingsJson,
   Value<String?> sourceDeckId,
   Value<String?> boardId,
+  Value<String?> boardTitle,
   Value<String> recipientMode,
   Value<bool> canEdit,
   Value<bool> syncPending,
@@ -2195,6 +2239,7 @@ typedef $$LocalDecksTableUpdateCompanionBuilder = LocalDecksCompanion Function({
   Value<String> srsSettingsJson,
   Value<String?> sourceDeckId,
   Value<String?> boardId,
+  Value<String?> boardTitle,
   Value<String> recipientMode,
   Value<bool> canEdit,
   Value<bool> syncPending,
@@ -2239,6 +2284,9 @@ class $$LocalDecksTableFilterComposer
 
   ColumnFilters<String> get boardId => $composableBuilder(
       column: $table.boardId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get boardTitle => $composableBuilder(
+      column: $table.boardTitle, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get recipientMode => $composableBuilder(
       column: $table.recipientMode, builder: (column) => ColumnFilters(column));
@@ -2294,6 +2342,9 @@ class $$LocalDecksTableOrderingComposer
   ColumnOrderings<String> get boardId => $composableBuilder(
       column: $table.boardId, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get boardTitle => $composableBuilder(
+      column: $table.boardTitle, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get recipientMode => $composableBuilder(
       column: $table.recipientMode,
       builder: (column) => ColumnOrderings(column));
@@ -2347,6 +2398,9 @@ class $$LocalDecksTableAnnotationComposer
   GeneratedColumn<String> get boardId =>
       $composableBuilder(column: $table.boardId, builder: (column) => column);
 
+  GeneratedColumn<String> get boardTitle => $composableBuilder(
+      column: $table.boardTitle, builder: (column) => column);
+
   GeneratedColumn<String> get recipientMode => $composableBuilder(
       column: $table.recipientMode, builder: (column) => column);
 
@@ -2395,6 +2449,7 @@ class $$LocalDecksTableTableManager extends RootTableManager<
             Value<String> srsSettingsJson = const Value.absent(),
             Value<String?> sourceDeckId = const Value.absent(),
             Value<String?> boardId = const Value.absent(),
+            Value<String?> boardTitle = const Value.absent(),
             Value<String> recipientMode = const Value.absent(),
             Value<bool> canEdit = const Value.absent(),
             Value<bool> syncPending = const Value.absent(),
@@ -2412,6 +2467,7 @@ class $$LocalDecksTableTableManager extends RootTableManager<
             srsSettingsJson: srsSettingsJson,
             sourceDeckId: sourceDeckId,
             boardId: boardId,
+            boardTitle: boardTitle,
             recipientMode: recipientMode,
             canEdit: canEdit,
             syncPending: syncPending,
@@ -2429,6 +2485,7 @@ class $$LocalDecksTableTableManager extends RootTableManager<
             Value<String> srsSettingsJson = const Value.absent(),
             Value<String?> sourceDeckId = const Value.absent(),
             Value<String?> boardId = const Value.absent(),
+            Value<String?> boardTitle = const Value.absent(),
             Value<String> recipientMode = const Value.absent(),
             Value<bool> canEdit = const Value.absent(),
             Value<bool> syncPending = const Value.absent(),
@@ -2446,6 +2503,7 @@ class $$LocalDecksTableTableManager extends RootTableManager<
             srsSettingsJson: srsSettingsJson,
             sourceDeckId: sourceDeckId,
             boardId: boardId,
+            boardTitle: boardTitle,
             recipientMode: recipientMode,
             canEdit: canEdit,
             syncPending: syncPending,

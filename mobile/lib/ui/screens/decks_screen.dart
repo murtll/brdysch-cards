@@ -95,13 +95,6 @@ class _DecksScreenState extends State<DecksScreen> {
         message: Text(user.email),
         actions: [
           CupertinoActionSheetAction(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              widget.controller.syncNow(fullRefresh: true);
-            },
-            child: const Text('Sync now'),
-          ),
-          CupertinoActionSheetAction(
             isDestructiveAction: true,
             onPressed: () async {
               Navigator.of(ctx).pop();
@@ -369,18 +362,28 @@ class _DeckCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: deck.isBoard ? c.accentSoft : c.surfaceMuted,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            deck.isBoard ? (deck.canEdit ? 'Board · Editor' : 'Board · Read-only') : 'Personal',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: deck.isBoard ? c.accentInk : c.inkMuted,
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: deck.isBoard ? c.accentSoft : c.surfaceMuted,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              deck.isBoard
+                                  ? [
+                                      'Board',
+                                      if (deck.boardTitle != null && deck.boardTitle!.isNotEmpty) deck.boardTitle!,
+                                      deck.canEdit ? 'Editor' : 'Read-only',
+                                    ].join(' · ')
+                                  : 'Personal',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: deck.isBoard ? c.accentInk : c.inkMuted,
+                              ),
                             ),
                           ),
                         ),

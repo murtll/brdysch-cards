@@ -29,6 +29,7 @@ type DeckRow = {
   srs_settings: SrsSettings | null;
   source_deck_id: string | null;
   board_id: string | null;
+  board_title: string;
   widget_element_id: string | null;
   recipient_mode: RecipientMode;
   created_at: number;
@@ -104,6 +105,7 @@ function toDeckPublic(
     srsSettings: normalizeSrsSettings(row.srs_settings),
     sourceDeckId: row.source_deck_id,
     boardId: row.board_id,
+    boardTitle: row.kind === "board" ? (row.board_title || null) : null,
     widgetElementId: row.widget_element_id,
     recipientMode: row.recipient_mode,
     canEdit: opts.canEdit,
@@ -156,8 +158,8 @@ export async function reconcileUserBoards(userId: string): Promise<void> {
   const boards = await fetchUserBoardsFromBrdysch(userId);
   if (boards === null) return;
 
-  const byBoardId = new Map<string, BoardRole>();
-  for (const b of boards) byBoardId.set(b.boardId, b.role);
+  const byBoardId = new Map<string, { role: BoardRole; title: string }>();
+  for (const b of boards) byBoardId.set(b.boardId, { role: b.role, title: b.title });
 
   const now = Date.now();
   await withTransaction(async (trx) => {
@@ -173,7 +175,8 @@ export async function reconcileUserBoards(userId: string): Promise<void> {
 
     for (const link of existingLinks) {
       if (!link.board_id) continue;
-      const role = byBoardId.get(link.board_id);
+      const info = byBoardId.get(link.board_id);
+      const role = info?.role;
       if (role === undefined) {
         await snapshotDeckToPersonalForUser(trx, link.deck_id, link.title, userId, now);
         await trx
@@ -181,7 +184,16 @@ export async function reconcileUserBoards(userId: string): Promise<void> {
           .where("deck_id", "=", link.deck_id)
           .where("user_id", "=", userId)
           .execute();
-      } else if (role !== link.board_role) {
+      } else {
+        if (info && info.title.trim() !== "") {
+          await trx
+            .updateTable("decks")
+            .set({ board_title: info.title.trim().slice(0, 120) })
+            .where("id", "=", link.deck_id)
+            .where("board_title", "!=", info.title.trim().slice(0, 120))
+            .execute();
+        }
+        if (role !== link.board_role) {
         if (link.recipient_mode === "all_students" && role === "teacher" && link.source === "auto_student") {
           await snapshotDeckToPersonalForUser(trx, link.deck_id, link.title, userId, now);
           await trx
@@ -197,6 +209,7 @@ export async function reconcileUserBoards(userId: string): Promise<void> {
             .where("user_id", "=", userId)
             .execute();
         }
+      }
       }
     }
 
@@ -263,6 +276,7 @@ async function snapshotDeckToPersonalForUser(
       srs_settings: null,
       source_deck_id: sourceDeckId,
       board_id: null,
+      board_title: "",
       widget_element_id: null,
       recipient_mode: "custom",
       created_at: now,
@@ -496,6 +510,7 @@ export async function createPersonalDeck(
       srs_settings: input.srsSettings ? normalizeSrsSettings(input.srsSettings) : null,
       source_deck_id: null,
       board_id: null,
+      board_title: "",
       widget_element_id: null,
       recipient_mode: "custom",
       created_at: now,
@@ -560,6 +575,17 @@ export async function updateDeckMeta(
   return toDeckPublic(updated, { canEdit: true, ...stats });
 }
 
+async function unsubscribeFromBoardDeck(trx: Trx, userId: string, deckId: string, now: number): Promise<boolean> {
+  const res = await trx
+    .updateTable("deck_members")
+    .set({ included: false, source: "manual", updated_at: now })
+    .where("deck_id", "=", deckId)
+    .where("user_id", "=", userId)
+    .where("included", "=", true)
+    .executeTakeFirst();
+  return Number(res.numUpdatedRows ?? 0) > 0;
+}
+
 export async function deletePersonalDeck(userId: string, deckId: string): Promise<void> {
   const deck = await db
     .selectFrom("decks")
@@ -568,9 +594,15 @@ export async function deletePersonalDeck(userId: string, deckId: string): Promis
     .where("deleted_at", "is", null)
     .executeTakeFirst();
   if (!deck) throw new ApiError("not_found");
-  if (deck.kind !== "personal" || deck.owner_id !== userId) throw new ApiError("forbidden");
 
   const now = Date.now();
+  if (deck.kind === "board") {
+    const removed = await unsubscribeFromBoardDeck(db, userId, deckId, now);
+    if (!removed) throw new ApiError("forbidden");
+    return;
+  }
+
+  if (deck.owner_id !== userId) throw new ApiError("forbidden");
   await db.updateTable("decks").set({ deleted_at: now, updated_at: now }).where("id", "=", deckId).execute();
 }
 
@@ -608,6 +640,7 @@ export async function copyDeckToPersonal(
         srs_settings: deck.srs_settings,
         source_deck_id: deck.id,
         board_id: null,
+        board_title: "",
         widget_element_id: null,
         recipient_mode: "custom",
         created_at: now,
@@ -1043,6 +1076,7 @@ export async function pushSyncMutations(
             srs_settings: d.srsSettings ? (JSON.stringify(normalizeSrsSettings(d.srsSettings)) as unknown as SrsSettings) : null,
             source_deck_id: null,
             board_id: null,
+            board_title: "",
             widget_element_id: null,
             recipient_mode: "custom",
             created_at: d.updatedAt || now,
@@ -1066,14 +1100,22 @@ export async function pushSyncMutations(
     }
 
     for (const deckId of payload.deleteDeckIds ?? []) {
-      await trx
-        .updateTable("decks")
-        .set({ deleted_at: now, updated_at: now })
+      const target = await trx
+        .selectFrom("decks")
+        .select(["id", "kind", "owner_id"])
         .where("id", "=", deckId)
-        .where("kind", "=", "personal")
-        .where("owner_id", "=", userId)
         .where("deleted_at", "is", null)
-        .execute();
+        .executeTakeFirst();
+      if (!target) continue;
+      if (target.kind === "board") {
+        await unsubscribeFromBoardDeck(trx, userId, deckId, now);
+      } else if (target.owner_id === userId) {
+        await trx
+          .updateTable("decks")
+          .set({ deleted_at: now, updated_at: now })
+          .where("id", "=", deckId)
+          .execute();
+      }
     }
 
     for (const c of payload.upsertCards ?? []) {
@@ -1195,6 +1237,7 @@ export async function ensureBoardDeck(input: {
   boardId: string;
   widgetElementId: string;
   title: string;
+  boardTitle?: string;
   language?: string;
   createdBy: string;
   members: readonly BoardMemberInput[];
@@ -1226,6 +1269,7 @@ export async function ensureBoardDeck(input: {
           srs_settings: null,
           source_deck_id: null,
           board_id: input.boardId,
+          board_title: (input.boardTitle ?? "").trim().slice(0, 120),
           widget_element_id: input.widgetElementId,
           recipient_mode: "all_students",
           created_at: now,
@@ -1245,6 +1289,15 @@ export async function ensureBoardDeck(input: {
         .executeTakeFirstOrThrow();
     }
 
+    const nextBoardTitle = (input.boardTitle ?? "").trim().slice(0, 120);
+    if (nextBoardTitle !== "" && existing.board_title !== nextBoardTitle) {
+      existing = await trx
+        .updateTable("decks")
+        .set({ board_title: nextBoardTitle, updated_at: now })
+        .where("id", "=", existing.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    }
     await reconcileDeckRecipientsInTrx(trx, existing, input.members, now);
     return existing;
   });
@@ -1322,6 +1375,7 @@ export async function updateBoardDeckSettings(input: {
   boardId: string;
   widgetElementId: string;
   title?: string;
+  boardTitle?: string;
   language?: string;
   recipientMode?: RecipientMode;
   selectedUserIds?: readonly string[];
@@ -1343,11 +1397,12 @@ export async function updateBoardDeckSettings(input: {
 
     const nextMode = input.recipientMode ?? existing.recipient_mode;
     const nextTitle = input.title !== undefined ? input.title.trim().slice(0, 120) || existing.title : existing.title;
+    const nextBoardTitle = input.boardTitle !== undefined ? input.boardTitle.trim().slice(0, 120) : existing.board_title;
     const nextLang = input.language !== undefined ? input.language.trim().slice(0, 20) || existing.language : existing.language;
 
     const updated = await trx
       .updateTable("decks")
-      .set({ title: nextTitle, language: nextLang, recipient_mode: nextMode, updated_at: now })
+      .set({ title: nextTitle, board_title: nextBoardTitle, language: nextLang, recipient_mode: nextMode, updated_at: now })
       .where("id", "=", existing.id)
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -1632,4 +1687,45 @@ export async function setCardLearnedState(
     .executeTakeFirstOrThrow();
 
   return toProgressPublic(row);
+}
+
+export async function updateBoardDeckMeta(input: {
+  boardId: string;
+  widgetElementId: string;
+  title?: string;
+  boardTitle?: string;
+}): Promise<void> {
+  const now = Date.now();
+  const existing = await db
+    .selectFrom("decks")
+    .selectAll()
+    .where("board_id", "=", input.boardId)
+    .where("widget_element_id", "=", input.widgetElementId)
+    .where("kind", "=", "board")
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  if (!existing) return;
+
+  const title = input.title !== undefined ? input.title.trim().slice(0, 120) || existing.title : existing.title;
+  const boardTitle = input.boardTitle !== undefined ? input.boardTitle.trim().slice(0, 120) : existing.board_title;
+  if (title === existing.title && boardTitle === existing.board_title) return;
+
+  await db
+    .updateTable("decks")
+    .set({ title, board_title: boardTitle, updated_at: now })
+    .where("id", "=", existing.id)
+    .execute();
+}
+
+export async function updateBoardTitleWebhook(boardId: string, boardTitle: string): Promise<void> {
+  const clean = boardTitle.trim().slice(0, 120);
+  if (clean === "") return;
+  const now = Date.now();
+  await db
+    .updateTable("decks")
+    .set({ board_title: clean, updated_at: now })
+    .where("board_id", "=", boardId)
+    .where("kind", "=", "board")
+    .where("deleted_at", "is", null)
+    .execute();
 }

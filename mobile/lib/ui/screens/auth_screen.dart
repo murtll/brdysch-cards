@@ -95,8 +95,9 @@ class _AuthScreenState extends State<AuthScreen> {
       } else {
         setState(() => _error = e.message);
       }
-    } catch (_) {
-      setState(() => _error = 'Could not reach Brdysch ID server.');
+    } catch (e, st) {
+      debugPrint('Auth error: $e\n$st');
+      setState(() => _error = 'Auth error: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -114,8 +115,9 @@ class _AuthScreenState extends State<AuthScreen> {
       if (mounted) Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       if (e.code != 'cancelled') setState(() => _error = e.message);
-    } catch (_) {
-      setState(() => _error = 'Google sign-in failed.');
+    } catch (e, st) {
+      debugPrint('Google auth error: $e\n$st');
+      setState(() => _error = 'Google sign-in failed: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
