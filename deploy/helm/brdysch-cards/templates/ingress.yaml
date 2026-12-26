@@ -33,5 +33,5 @@ spec:
               service:
                 name: {{ include "brdysch-cards.serverName" . }}
                 port:
-                  number: 3002
+                  number: 3000
 {{- end }}
