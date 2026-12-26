@@ -1,0 +1,38 @@
+name: brdysch_cards
+description: Flashcards app integrated with the Brdysch learning ecosystem.
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  csv: ^6.0.0
+  drift: ^2.20.0
+  file_picker: ^8.1.2
+  flutter_secure_storage: ^9.2.2
+  flutter_svg: ^2.0.10+1
+  flutter_tts: ^4.2.0
+  google_sign_in: ^6.2.1
+  http: ^1.2.2
+  path: ^1.9.0
+  path_provider: ^2.1.4
+  shared_preferences: ^2.3.2
+  sqlite3_flutter_libs: ^0.5.24
+  uuid: ^4.5.1
+  lucide_icons_flutter: ^4.0.5
+  cupertino_icons: ^2.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  build_runner: ^2.4.13
+  drift_dev: ^2.20.0
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/brdysch_logo.svg

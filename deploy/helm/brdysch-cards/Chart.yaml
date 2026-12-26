@@ -1,0 +1,6 @@
+apiVersion: v2
+name: brdysch-cards
+description: Brdysch Cards API server for flashcards, personal decks, and board sync
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,64 @@
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+server:
+  replicas: 1
+  image:
+    repository: ghcr.io/murtll/brdysch-cards-server
+    tag: ""
+    pullPolicy: IfNotPresent
+  idServiceUrl: http://brdysch-id-server.brdysch-id.svc.cluster.local:3000
+  idPublicUrl: https://id.brdysch.online
+  boardsServiceUrl: http://brdysch-server.brdysch.svc.cluster.local:3000
+  extraEnv: []
+  extraEnvFrom: []
+  podAnnotations: {}
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+
+database:
+  existingSecret: ""
+  existingSecretKey: DATABASE_URL
+  url: ""
+  host: postgresql.postgres.svc.cluster.local
+  port: 5432
+  name: brdysch_cards
+  user: brdysch_cards
+  password: ""
+  passwordSecret: ""
+  passwordKey: password
+  sslMode: ""
+
+ingress:
+  enabled: true
+  className: traefik
+  host: cards.brdysch.online
+  clusterIssuer: letsencrypt
+  annotations: {}
+  tls:
+    enabled: true
+    secretName: ""
