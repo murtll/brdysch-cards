@@ -112,7 +112,7 @@ class AppController extends ChangeNotifier {
       _initialized = true;
       notifyListeners();
 
-      await refreshWebSession();
+      unawaited(refreshWebSession());
       return;
     }
 
@@ -128,23 +128,25 @@ class AppController extends ChangeNotifier {
       notifyListeners();
 
       // Refresh session & sync in background without blocking offline startup.
-      try {
-        final freshUser = await api.fetchMe(token);
-        _user = freshUser;
-        await _prefs?.setString(_userKey, jsonEncode(freshUser.toJson()));
-        if (freshUser.theme == 'dark' || freshUser.theme == 'light') {
-          _themeMode = freshUser.theme == 'dark' ? ThemeMode.dark : ThemeMode.light;
-          await _prefs?.setString(_themeKey, freshUser.theme);
+      unawaited(() async {
+        try {
+          final freshUser = await api.fetchMe(token);
+          _user = freshUser;
+          await _prefs?.setString(_userKey, jsonEncode(freshUser.toJson()));
+          if (freshUser.theme == 'dark' || freshUser.theme == 'light') {
+            _themeMode = freshUser.theme == 'dark' ? ThemeMode.dark : ThemeMode.light;
+            await _prefs?.setString(_themeKey, freshUser.theme);
+          }
+          notifyListeners();
+          await syncNow(fullRefresh: true);
+        } on ApiException catch (e) {
+          if (e.status == 401) {
+            await _clearAuthOnly();
+          }
+        } catch (_) {
+          // Offline at boot; keep cached user and local SQLite data.
         }
-        notifyListeners();
-        await syncNow(fullRefresh: true);
-      } on ApiException catch (e) {
-        if (e.status == 401) {
-          await _clearAuthOnly();
-        }
-      } catch (_) {
-        // Offline at boot; keep cached user and local SQLite data.
-      }
+      }());
       return;
     }
 
