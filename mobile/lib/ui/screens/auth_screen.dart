@@ -1,10 +1,12 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../data/remote/api_client.dart';
 import '../../state/app_controller.dart';
 import '../../theme/brdysch_theme.dart';
+import '../../utils/web_redirect.dart';
 import '../widgets/apple_ui.dart';
 import '../widgets/brdysch_logo.dart';
 
@@ -60,6 +62,45 @@ class _AuthScreenState extends State<AuthScreen> {
       appUrl: _appUrlCtrl.text,
       googleClientId: _googleClientCtrl.text,
     );
+  }
+
+  Future<void> _webSso({bool register = false}) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      await _saveServerUrlsIfChanged();
+      redirectBrowserTo(widget.controller.buildWebSsoUrl(register: register));
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Could not open Brdysch ID: $e';
+        });
+      }
+    }
+  }
+
+  Future<void> _checkWebSession() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      await _saveServerUrlsIfChanged();
+      final ok = await widget.controller.refreshWebSession();
+      if (!mounted) return;
+      if (ok) {
+        Navigator.of(context).pop(true);
+      } else {
+        setState(() => _info = 'No active Brdysch ID session found yet.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -184,7 +225,27 @@ class _AuthScreenState extends State<AuthScreen> {
                       ),
                       const SizedBox(height: 12),
                     ],
-                    if (_needsVerification) ...[
+                    if (kIsWeb) ...[
+                      FilledButton.icon(
+                        onPressed: _busy ? null : () => _webSso(),
+                        icon: const Icon(LucideIcons.logIn, size: 16),
+                        label: const Text('Continue with Brdysch ID'),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        onPressed: _busy ? null : () => _webSso(register: true),
+                        child: const Text('Create Brdysch ID account'),
+                      ),
+                      const SizedBox(height: 6),
+                      CupertinoButton(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        onPressed: _busy ? null : _checkWebSession,
+                        child: Text(
+                          _busy ? 'Checking session...' : 'Already signed in? Check session',
+                          style: TextStyle(fontSize: 13, color: c.accent),
+                        ),
+                      ),
+                    ] else if (_needsVerification) ...[
                       AppleField(
                         controller: _codeCtrl,
                         label: '6-digit code',
@@ -293,12 +354,14 @@ class _AuthScreenState extends State<AuthScreen> {
                       AppleField(controller: _idUrlCtrl, label: 'Brdysch ID URL', autocorrect: false),
                       const SizedBox(height: 10),
                       AppleField(controller: _appUrlCtrl, label: 'Brdysch Cards API URL', autocorrect: false),
-                      const SizedBox(height: 10),
-                      AppleField(
-                        controller: _googleClientCtrl,
-                        label: 'Google Server Client ID (optional)',
-                        autocorrect: false,
-                      ),
+                      if (!kIsWeb) ...[
+                        const SizedBox(height: 10),
+                        AppleField(
+                          controller: _googleClientCtrl,
+                          label: 'Google Server Client ID (optional)',
+                          autocorrect: false,
+                        ),
+                      ],
                     ],
                   ],
                 ),

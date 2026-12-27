@@ -1,11 +1,7 @@
-import 'dart:io';
-
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../domain/csv_importer.dart';
+import 'connection/connection.dart';
 import '../../domain/srs.dart';
 
 part 'app_database.g.dart';
@@ -137,17 +133,9 @@ class CardView {
   final SrsState? progress;
 }
 
-LazyDatabase _openConnection() {
-  return LazyDatabase(() async {
-    final dir = await getApplicationDocumentsDirectory();
-    final file = File(p.join(dir.path, 'brdysch_cards.sqlite'));
-    return NativeDatabase.createInBackground(file);
-  });
-}
-
 @DriftDatabase(tables: [LocalDecks, LocalCards, LocalProgress, LocalReviewLogs])
 class AppDatabase extends _$AppDatabase {
-  AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
+  AppDatabase([QueryExecutor? executor]) : super(executor ?? openAppDatabaseConnection());
 
   @override
   int get schemaVersion => 4;

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'http_client/http_client.dart';
+
 class ApiException implements Exception {
   ApiException(this.code, this.message, {this.status = 0});
 
@@ -59,7 +61,7 @@ class BrdyschApiClient {
     required this.idBaseUrl,
     required this.appBaseUrl,
     http.Client? httpClient,
-  }) : _http = httpClient ?? http.Client();
+  }) : _http = httpClient ?? createPlatformHttpClient();
 
   String idBaseUrl;
   String appBaseUrl;
@@ -180,7 +182,22 @@ class BrdyschApiClient {
         .catchError((_) => http.Response('', 204));
   }
 
-  Future<int> pushSync(String token, Map<String, dynamic> payload) async {
+  Future<BrdyschUser> fetchSessionMe() async {
+    final res = await _http
+        .get(_uri(appBaseUrl, '/api/auth/me'), headers: _headers(json: false))
+        .timeout(const Duration(seconds: 10));
+    final body = _decodeResponse(res) as Map<String, dynamic>;
+    return BrdyschUser.fromJson(body['user'] as Map<String, dynamic>);
+  }
+
+  Future<void> logoutCookieSession() async {
+    await _http
+        .post(_uri(appBaseUrl, '/api/auth/logout'), headers: _headers(json: false))
+        .timeout(const Duration(seconds: 10))
+        .catchError((_) => http.Response('', 204));
+  }
+
+  Future<int> pushSync(String? token, Map<String, dynamic> payload) async {
     final res = await _http
         .post(
           _uri(appBaseUrl, '/api/sync/push'),
@@ -192,7 +209,7 @@ class BrdyschApiClient {
     return (body['serverTime'] as num).toInt();
   }
 
-  Future<Map<String, dynamic>> pullSync(String token, int sinceMs) async {
+  Future<Map<String, dynamic>> pullSync(String? token, int sinceMs) async {
     final res = await _http
         .get(
           _uri(appBaseUrl, '/api/sync/pull?since=$sinceMs'),
@@ -202,7 +219,7 @@ class BrdyschApiClient {
     return _decodeResponse(res) as Map<String, dynamic>;
   }
 
-  Future<BrdyschUser> updateTheme(String token, String theme) async {
+  Future<BrdyschUser> updateTheme(String? token, String theme) async {
     final res = await _http
         .patch(
           _uri(appBaseUrl, '/api/account/theme'),

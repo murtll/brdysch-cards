@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -30,6 +31,9 @@ class AppController extends ChangeNotifier {
   static const defaultAppUrl = 'https://cards.brdysch.online';
   static const defaultGoogleServerClientId = '823591585216-m2gq1lcqm9kvuh59jkr4h9ae26c6jei5.apps.googleusercontent.com';
 
+  static String get resolvedDefaultIdUrl => defaultIdUrl;
+  static String get resolvedDefaultAppUrl => kIsWeb ? Uri.base.origin : defaultAppUrl;
+
   final AppDatabase db;
   final FlutterSecureStorage _storage;
   final Uuid _uuid = const Uuid();
@@ -46,7 +50,7 @@ class AppController extends ChangeNotifier {
   DateTime? _lastSyncedAt;
 
   BrdyschUser? get user => _user;
-  bool get isSignedIn => _user != null && _token != null;
+  bool get isSignedIn => kIsWeb ? _user != null : (_user != null && _token != null);
   String get activeOwnerId => _user?.id ?? 'guest';
   ThemeMode get themeMode => _themeMode;
   bool get initialized => _initialized;
@@ -91,14 +95,27 @@ class AppController extends ChangeNotifier {
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
-    final idUrl = _prefs?.getString(_idUrlKey) ?? defaultIdUrl;
-    final appUrl = _prefs?.getString(_appUrlKey) ?? defaultAppUrl;
+    final idUrl = _prefs?.getString(_idUrlKey) ?? resolvedDefaultIdUrl;
+    final appUrl = _prefs?.getString(_appUrlKey) ?? resolvedDefaultAppUrl;
     api = BrdyschApiClient(idBaseUrl: idUrl, appBaseUrl: appUrl);
 
     final themeStr = _prefs?.getString(_themeKey);
     if (themeStr == 'dark') _themeMode = ThemeMode.dark;
 
     final cachedUserRaw = _prefs?.getString(_userKey);
+    if (kIsWeb) {
+      if (cachedUserRaw != null) {
+        try {
+          _user = BrdyschUser.fromJson(jsonDecode(cachedUserRaw) as Map<String, dynamic>);
+        } catch (_) {}
+      }
+      _initialized = true;
+      notifyListeners();
+
+      await refreshWebSession();
+      return;
+    }
+
     final token = await _readToken();
     if (token != null && token.isNotEmpty) {
       _token = token;
@@ -140,8 +157,8 @@ class AppController extends ChangeNotifier {
     required String appUrl,
     String googleClientId = '',
   }) async {
-    final cleanId = idUrl.trim().isEmpty ? defaultIdUrl : idUrl.trim();
-    final cleanApp = appUrl.trim().isEmpty ? defaultAppUrl : appUrl.trim();
+    final cleanId = idUrl.trim().isEmpty ? resolvedDefaultIdUrl : idUrl.trim();
+    final cleanApp = appUrl.trim().isEmpty ? resolvedDefaultAppUrl : appUrl.trim();
     api.idBaseUrl = cleanId;
     api.appBaseUrl = cleanApp;
     await _prefs?.setString(_idUrlKey, cleanId);
@@ -157,9 +174,9 @@ class AppController extends ChangeNotifier {
     await _prefs?.setString(_themeKey, themeStr);
     notifyListeners();
 
-    if (_token != null) {
+    if (isSignedIn) {
       try {
-        _user = await api.updateTheme(_token!, themeStr);
+        _user = await api.updateTheme(_token, themeStr);
         await _prefs?.setString(_userKey, jsonEncode(_user!.toJson()));
         notifyListeners();
       } catch (_) {}
@@ -182,6 +199,37 @@ class AppController extends ChangeNotifier {
 
   Future<void> resendVerification(String email) async {
     await api.resendVerification(email);
+  }
+
+  String buildWebSsoUrl({bool register = false}) {
+    final base = idBaseUrl.endsWith('/') ? idBaseUrl.substring(0, idBaseUrl.length - 1) : idBaseUrl;
+    final next = Uri.base.toString();
+    final path = register ? 'register' : 'login';
+    return '$base/$path?next=${Uri.encodeComponent(next)}';
+  }
+
+  Future<bool> refreshWebSession() async {
+    try {
+      final freshUser = await api.fetchSessionMe();
+      _user = freshUser;
+      await _prefs?.setString(_userKey, jsonEncode(freshUser.toJson()));
+      if (freshUser.theme == 'dark' || freshUser.theme == 'light') {
+        _themeMode = freshUser.theme == 'dark' ? ThemeMode.dark : ThemeMode.light;
+        await _prefs?.setString(_themeKey, freshUser.theme);
+      }
+      await db.attachGuestDataToUser(freshUser.id);
+      notifyListeners();
+      await syncNow(fullRefresh: true);
+      return true;
+    } on ApiException catch (e) {
+      if (e.status == 401) {
+        await _clearAuthOnly();
+      }
+      return false;
+    } catch (_) {
+      // Offline; keep cached user if any.
+      return _user != null;
+    }
   }
 
   Future<void> signInWithGoogle() async {
@@ -218,9 +266,13 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
-    final tok = _token;
-    if (tok != null) {
-      await api.logout(tok);
+    if (kIsWeb) {
+      await api.logoutCookieSession();
+    } else {
+      final tok = _token;
+      if (tok != null) {
+        await api.logout(tok);
+      }
     }
     await _clearAuthOnly();
   }
@@ -237,7 +289,7 @@ class AppController extends ChangeNotifier {
   Future<void> syncNow({bool fullRefresh = false}) async {
     final tok = _token;
     final currentUser = _user;
-    if (tok == null || currentUser == null || _syncing) return;
+    if (currentUser == null || (!kIsWeb && tok == null) || _syncing) return;
 
     _syncing = true;
     _lastSyncError = null;

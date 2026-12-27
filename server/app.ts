@@ -1,4 +1,5 @@
 import cookie from "@fastify/cookie";
+import cors from "@fastify/cors";
 import Fastify from "fastify";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { TypeBoxValidatorCompiler, type TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
@@ -11,6 +12,17 @@ import { deckRoutes } from "./routes/decks";
 import { internalRoutes } from "./routes/internal";
 
 const JSON_BODY_LIMIT = 8 * 1024 * 1024;
+const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+function isAllowedOrigin(origin: string, host: string | undefined): boolean {
+  if (host !== undefined && (origin === `http://${host}` || origin === `https://${host}`)) {
+    return true;
+  }
+  if (config.nodeEnv !== "production" && LOCAL_ORIGIN_RE.test(origin)) {
+    return true;
+  }
+  return false;
+}
 
 function csrfGuard(request: FastifyRequest): void {
   if (request.url.startsWith("/internal/")) return;
@@ -18,9 +30,9 @@ function csrfGuard(request: FastifyRequest): void {
 
   const origin = request.headers.origin;
   if (origin !== undefined) {
-    const host = request.headers.host;
-    const allowed = host === undefined ? [] : [`http://${host}`, `https://${host}`];
-    if (!allowed.includes(origin)) throw new ApiError("forbidden", "Cross-origin request rejected");
+    if (!isAllowedOrigin(origin, request.headers.host)) {
+      throw new ApiError("forbidden", "Cross-origin request rejected");
+    }
   }
 
   const contentLength = Number(request.headers["content-length"] ?? 0);
@@ -57,6 +69,21 @@ export async function buildApp(): Promise<FastifyInstance> {
     request.log.error(error);
     return reply.code(500).send({ error: { code: "internal_error", message: "Something went wrong" } });
   });
+
+  if (config.nodeEnv !== "production") {
+    await app.register(cors, {
+      origin: (origin, cb) => {
+        if (!origin || LOCAL_ORIGIN_RE.test(origin)) {
+          cb(null, true);
+          return;
+        }
+        cb(null, false);
+      },
+      credentials: true,
+      methods: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
+    });
+  }
 
   await app.register(cookie);
   app.addHook("onRequest", async (request) => csrfGuard(request));

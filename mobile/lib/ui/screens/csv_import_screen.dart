@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
@@ -8,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../domain/csv_importer.dart';
 import '../../domain/languages.dart';
+import '../../utils/file_reader.dart';
 import '../../state/app_controller.dart';
 import '../../theme/brdysch_theme.dart';
 import '../widgets/apple_ui.dart';
@@ -89,7 +89,7 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
     if (file.bytes != null) {
       content = utf8.decode(file.bytes!, allowMalformed: true);
     } else if (file.path != null) {
-      content = await File(file.path!).readAsString();
+      content = await readTextFileFromPath(file.path!);
     }
     if (widget.targetDeckId == null && file.name.isNotEmpty) {
       _titleCtrl.text = file.name.replaceAll(RegExp(r'\.(csv|tsv|txt)$', caseSensitive: false), '');

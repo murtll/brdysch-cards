@@ -1,0 +1,18 @@
+{{- if .Values.client.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "brdysch-cards.clientName" . }}
+  labels:
+    {{- include "brdysch-cards.labels" . | nindent 4 }}
+    app.kubernetes.io/component: client
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+  selector:
+    {{- include "brdysch-cards.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: client
+{{- end }}

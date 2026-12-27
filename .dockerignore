@@ -2,5 +2,11 @@ node_modules
 dist
 .git
 .env
-mobile
 *.log
+mobile/.dart_tool
+mobile/.idea
+mobile/build
+mobile/ios
+mobile/android
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
