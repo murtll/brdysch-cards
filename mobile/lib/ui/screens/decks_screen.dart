@@ -362,22 +362,23 @@ class _DeckCard extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 4,
                       children: [
-                        if (!deck.isBoard || !deck.canEdit)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: c.surfaceMuted,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              deck.isBoard ? 'External' : 'Personal',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                                color: deck.isBoard ? c.inkSoft : c.inkMuted,
-                              ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: c.surfaceMuted,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            !deck.isBoard
+                                ? 'Personal'
+                                : (deck.canEdit ? 'Shared' : 'External'),
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: deck.isBoard ? c.inkSoft : c.inkMuted,
                             ),
                           ),
+                        ),
                         if (deck.isBoard || (deck.boardTitle != null && deck.boardTitle!.isNotEmpty))
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

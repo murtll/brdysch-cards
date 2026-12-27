@@ -174,6 +174,14 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
             },
             child: const Text('Deck settings (language & intervals)'),
           ),
+          if (deck.isBoard)
+            CupertinoActionSheetAction(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _copyToPersonal(deck);
+              },
+              child: const Text('Copy to personal'),
+            ),
           if (deck.canEdit) ...[
             CupertinoActionSheetAction(
               onPressed: () {
