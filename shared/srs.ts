@@ -11,6 +11,8 @@ export const DEFAULT_SRS_SETTINGS: SrsSettings = {
   goodSecondDays: 6,
   easyFirstDays: 4,
   easyStreakLimit: 3,
+  endlessMode: true,
+  shuffle: false,
 };
 
 export function normalizeSrsSettings(raw: Partial<SrsSettings> | null | undefined): SrsSettings {
@@ -25,6 +27,8 @@ export function normalizeSrsSettings(raw: Partial<SrsSettings> | null | undefine
     goodSecondDays: clampInt(raw?.goodSecondDays, 1, 90, DEFAULT_SRS_SETTINGS.goodSecondDays),
     easyFirstDays: clampInt(raw?.easyFirstDays, 1, 90, DEFAULT_SRS_SETTINGS.easyFirstDays),
     easyStreakLimit: clampInt(raw?.easyStreakLimit, 0, 20, DEFAULT_SRS_SETTINGS.easyStreakLimit),
+    endlessMode: typeof raw?.endlessMode === "boolean" ? raw.endlessMode : DEFAULT_SRS_SETTINGS.endlessMode,
+    shuffle: typeof raw?.shuffle === "boolean" ? raw.shuffle : DEFAULT_SRS_SETTINGS.shuffle,
   };
 }
 

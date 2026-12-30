@@ -25,6 +25,8 @@ export const SrsSettingsSchema = Type.Object({
   goodSecondDays: Type.Optional(Type.Integer({ minimum: 1, maximum: 90 })),
   easyFirstDays: Type.Optional(Type.Integer({ minimum: 1, maximum: 90 })),
   easyStreakLimit: Type.Optional(Type.Integer({ minimum: 0, maximum: 20 })),
+  endlessMode: Type.Optional(Type.Boolean()),
+  shuffle: Type.Optional(Type.Boolean()),
 });
 
 export const SetLearnedBody = Type.Object({ learned: Type.Boolean() });

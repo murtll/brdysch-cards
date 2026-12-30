@@ -17,6 +17,10 @@ export interface SrsSettings {
   easyFirstDays: number;
   /** 0 = disabled; >0 marks a card as learned after N consecutive Easy ratings. */
   easyStreakLimit: number;
+  /** When true, cards rated Again are re-queued into the current session. */
+  endlessMode: boolean;
+  /** When true, cards are shuffled at the start of each practice session. */
+  shuffle: boolean;
 }
 
 export type ApiErrorCode =

@@ -20,6 +20,8 @@ class DeckSrsSettings {
     this.goodSecondDays = 6,
     this.easyFirstDays = 4,
     this.easyStreakLimit = 3,
+    this.endlessMode = true,
+    this.shuffle = false,
   });
 
   final int againMinutes;
@@ -29,6 +31,8 @@ class DeckSrsSettings {
   final int easyFirstDays;
   /// 0 = disabled; >0 marks card as learned after N consecutive Easy ratings.
   final int easyStreakLimit;
+  final bool endlessMode;
+  final bool shuffle;
 
   static const defaults = DeckSrsSettings();
 
@@ -39,6 +43,8 @@ class DeckSrsSettings {
     int? goodSecondDays,
     int? easyFirstDays,
     int? easyStreakLimit,
+    bool? endlessMode,
+    bool? shuffle,
   }) {
     return DeckSrsSettings(
       againMinutes: againMinutes ?? this.againMinutes,
@@ -47,6 +53,8 @@ class DeckSrsSettings {
       goodSecondDays: goodSecondDays ?? this.goodSecondDays,
       easyFirstDays: easyFirstDays ?? this.easyFirstDays,
       easyStreakLimit: easyStreakLimit ?? this.easyStreakLimit,
+      endlessMode: endlessMode ?? this.endlessMode,
+      shuffle: shuffle ?? this.shuffle,
     );
   }
 
@@ -57,6 +65,8 @@ class DeckSrsSettings {
         'goodSecondDays': goodSecondDays,
         'easyFirstDays': easyFirstDays,
         'easyStreakLimit': easyStreakLimit,
+        'endlessMode': endlessMode,
+        'shuffle': shuffle,
       };
 
   String encode() => jsonEncode(toJson());
@@ -75,6 +85,8 @@ class DeckSrsSettings {
       goodSecondDays: clampInt(json['goodSecondDays'], 1, 90, defaults.goodSecondDays),
       easyFirstDays: clampInt(json['easyFirstDays'], 1, 90, defaults.easyFirstDays),
       easyStreakLimit: clampInt(json['easyStreakLimit'], 0, 20, defaults.easyStreakLimit),
+      endlessMode: json['endlessMode'] is bool ? json['endlessMode'] as bool : defaults.endlessMode,
+      shuffle: json['shuffle'] is bool ? json['shuffle'] as bool : defaults.shuffle,
     );
   }
 

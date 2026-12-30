@@ -23,6 +23,8 @@ Future<void> showDeckSettingsSheet({
   final good2Ctrl = TextEditingController(text: '${settings.goodSecondDays}');
   final easyCtrl = TextEditingController(text: '${settings.easyFirstDays}');
   var streakLimit = settings.easyStreakLimit;
+  var endlessMode = settings.endlessMode;
+  var shuffle = settings.shuffle;
 
   int parseBounded(TextEditingController ctrl, int min, int max, int fallback) {
     final v = int.tryParse(ctrl.text.trim());
@@ -86,6 +88,8 @@ Future<void> showDeckSettingsSheet({
                                 goodSecondDays: parseBounded(good2Ctrl, 1, 90, settings.goodSecondDays),
                                 easyFirstDays: parseBounded(easyCtrl, 1, 90, settings.easyFirstDays),
                                 easyStreakLimit: streakLimit,
+                                endlessMode: endlessMode,
+                                shuffle: shuffle,
                               );
                               Navigator.of(ctx).pop((language: language, settings: next));
                             },
@@ -131,6 +135,8 @@ Future<void> showDeckSettingsSheet({
                                       good2Ctrl.text = '${DeckSrsSettings.defaults.goodSecondDays}';
                                       easyCtrl.text = '${DeckSrsSettings.defaults.easyFirstDays}';
                                       streakLimit = DeckSrsSettings.defaults.easyStreakLimit;
+                                      endlessMode = DeckSrsSettings.defaults.endlessMode;
+                                      shuffle = DeckSrsSettings.defaults.shuffle;
                                     });
                                   },
                                   child: Text('Reset defaults', style: TextStyle(fontSize: 12, color: c.accent)),
@@ -184,6 +190,73 @@ Future<void> showDeckSettingsSheet({
                               keyboardType: TextInputType.number,
                             ),
                             const SizedBox(height: 18),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: c.surfaceSunken,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: c.line),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Endless mode',
+                                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Repeat cards rated Again until passed',
+                                              style: TextStyle(fontSize: 11, color: c.inkMuted),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      CupertinoSwitch(
+                                        value: endlessMode,
+                                        activeTrackColor: c.accent,
+                                        onChanged: (on) => setSheetState(() => endlessMode = on),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Divider(height: 1, color: c.line),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Shuffle cards',
+                                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Randomize card order at the start of practice',
+                                              style: TextStyle(fontSize: 11, color: c.inkMuted),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      CupertinoSwitch(
+                                        value: shuffle,
+                                        activeTrackColor: c.accent,
+                                        onChanged: (on) => setSheetState(() => shuffle = on),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
