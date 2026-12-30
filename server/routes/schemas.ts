@@ -233,3 +233,26 @@ export const NotebookSettingsBody = Type.Object({
   selectedUserIds: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 500 })),
   members: Type.Array(BoardMemberSchema, { maxItems: 500 }),
 });
+
+export const DECK_MEMBER_PARAM = Type.Object({
+  deckId: Type.String({ minLength: 1, maxLength: 128 }),
+  userId: Type.String({ minLength: 1, maxLength: 128 }),
+});
+
+export const DECK_INVITE_ROLE_PARAM = Type.Object({
+  deckId: Type.String({ minLength: 1, maxLength: 128 }),
+  role: Type.Union([Type.Literal("editor"), Type.Literal("viewer")]),
+});
+
+export const INVITE_TOKEN_PARAM = Type.Object({
+  token: Type.String({ minLength: 4, maxLength: 128 }),
+});
+
+export const CreateDeckInviteBody = Type.Object({
+  role: Type.Union([Type.Literal("editor"), Type.Literal("viewer")]),
+  reset: Type.Optional(Type.Boolean()),
+});
+
+export const UpdateMemberRoleBody = Type.Object({
+  role: Type.Union([Type.Literal("editor"), Type.Literal("viewer")]),
+});

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { sql } from "kysely";
 import { computeNextReview, normalizeSrsSettings } from "../../shared/srs";
 import type {
@@ -5,8 +6,13 @@ import type {
   BoardRole,
   CardProgressPublic,
   CardPublic,
+  DeckAccessRole,
+  DeckInvitePublic,
+  DeckMemberPreview,
+  DeckMemberPublic,
   DeckPublic,
   DeckRecipient,
+  DeckShareRole,
   RecipientMode,
   ReviewLogInput,
   ReviewRating,
@@ -93,8 +99,19 @@ function toCardPublic(row: CardRow, progress: CardProgressPublic | null = null):
 
 function toDeckPublic(
   row: DeckRow,
-  opts: { canEdit: boolean; cardCount: number; dueCount: number },
+  opts: {
+    canEdit: boolean;
+    isOwner?: boolean;
+    accessRole?: DeckAccessRole;
+    memberCount?: number;
+    membersPreview?: DeckMemberPreview[];
+    cardCount: number;
+    dueCount: number;
+  },
 ): DeckPublic {
+  const isOwner = opts.isOwner ?? row.kind === "personal";
+  const accessRole: DeckAccessRole =
+    opts.accessRole ?? (isOwner ? "owner" : opts.canEdit ? "editor" : "viewer");
   return {
     id: row.id,
     kind: row.kind,
@@ -109,11 +126,87 @@ function toDeckPublic(
     widgetElementId: row.widget_element_id,
     recipientMode: row.recipient_mode,
     canEdit: opts.canEdit,
+    isOwner,
+    accessRole,
+    memberCount: opts.memberCount ?? 1,
+    membersPreview: opts.membersPreview ?? [],
     cardCount: opts.cardCount,
     dueCount: opts.dueCount,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+async function buildDeckMemberSummaries(
+  deckRows: readonly DeckRow[],
+  trx: Trx = db,
+): Promise<Map<string, { memberCount: number; membersPreview: DeckMemberPreview[] }>> {
+  const out = new Map<string, { memberCount: number; membersPreview: DeckMemberPreview[] }>();
+  if (deckRows.length === 0) return out;
+
+  const deckIds = deckRows.map((d) => d.id);
+  const memberRows = await trx
+    .selectFrom("deck_members")
+    .selectAll()
+    .where("deck_id", "in", deckIds)
+    .where("included", "=", true)
+    .orderBy("created_at", "asc")
+    .execute();
+
+  const membersByDeck = new Map<string, typeof memberRows>();
+  for (const m of memberRows) {
+    const list = membersByDeck.get(m.deck_id) ?? [];
+    list.push(m);
+    membersByDeck.set(m.deck_id, list);
+  }
+
+  const idsToFetch = new Set<string>();
+  for (const d of deckRows) {
+    const rows = membersByDeck.get(d.id) ?? [];
+    const otherPersonalMembers = d.kind === "personal" ? rows.filter((r) => r.user_id !== d.owner_id) : rows;
+    if (d.kind === "board" || otherPersonalMembers.length > 0) {
+      if (d.kind === "personal") idsToFetch.add(d.owner_id);
+      for (const r of otherPersonalMembers) idsToFetch.add(r.user_id);
+    }
+  }
+
+  const idUsers =
+    idsToFetch.size > 0
+      ? await fetchIdUsersBatch(Array.from(idsToFetch)).catch(() => new Map())
+      : new Map();
+
+  for (const d of deckRows) {
+    const rows = membersByDeck.get(d.id) ?? [];
+    if (d.kind === "personal") {
+      const others = rows.filter((r) => r.user_id !== d.owner_id);
+      if (others.length === 0) {
+        out.set(d.id, { memberCount: 1, membersPreview: [] });
+        continue;
+      }
+      const preview: DeckMemberPreview[] = [
+        {
+          userId: d.owner_id,
+          name: idUsers.get(d.owner_id)?.name ?? "Owner",
+          role: "owner",
+        },
+        ...others.map((r) => ({
+          userId: r.user_id,
+          name: idUsers.get(r.user_id)?.name ?? "Member",
+          role: (r.share_role === "editor" ? "editor" : "viewer") as DeckAccessRole,
+        })),
+      ];
+      out.set(d.id, { memberCount: 1 + others.length, membersPreview: preview.slice(0, 6) });
+    } else {
+      const preview: DeckMemberPreview[] = rows.map((r) => ({
+        userId: r.user_id,
+        name: idUsers.get(r.user_id)?.name ?? "Member",
+        role: (r.board_role === "teacher" ? "editor" : "viewer") as DeckAccessRole,
+      }));
+      out.set(d.id, { memberCount: Math.max(1, rows.length), membersPreview: preview.slice(0, 6) });
+    }
+  }
+
+  return out;
 }
 
 async function deckStatsForUser(
@@ -344,7 +437,13 @@ async function resolveDeckAccess(
   userId: string,
   deckId: string,
   trx: Trx = db,
-): Promise<{ deck: DeckRow; canRead: boolean; canEdit: boolean }> {
+): Promise<{
+  deck: DeckRow;
+  canRead: boolean;
+  canEdit: boolean;
+  isOwner: boolean;
+  accessRole: DeckAccessRole;
+}> {
   const deck = await trx
     .selectFrom("decks")
     .selectAll()
@@ -354,9 +453,8 @@ async function resolveDeckAccess(
 
   if (!deck) throw new ApiError("not_found");
 
-  if (deck.kind === "personal") {
-    const isOwner = deck.owner_id === userId;
-    return { deck, canRead: isOwner, canEdit: isOwner };
+  if (deck.kind === "personal" && deck.owner_id === userId) {
+    return { deck, canRead: true, canEdit: true, isOwner: true, accessRole: "owner" };
   }
 
   const membership = await trx
@@ -368,12 +466,27 @@ async function resolveDeckAccess(
     .executeTakeFirst();
 
   if (!membership) {
-    return { deck, canRead: false, canEdit: false };
+    return { deck, canRead: false, canEdit: false, isOwner: false, accessRole: "viewer" };
   }
+
+  if (deck.kind === "personal") {
+    const role: DeckAccessRole = membership.share_role === "editor" ? "editor" : "viewer";
+    return {
+      deck,
+      canRead: true,
+      canEdit: role === "editor",
+      isOwner: false,
+      accessRole: role,
+    };
+  }
+
+  const boardAccessRole: DeckAccessRole = membership.board_role === "teacher" ? "editor" : "viewer";
   return {
     deck,
     canRead: true,
     canEdit: membership.board_role === "teacher",
+    isOwner: false,
+    accessRole: boardAccessRole,
   };
 }
 
@@ -391,28 +504,60 @@ export async function listUserDecks(userId: string, opts?: { reconcile?: boolean
     .where("deleted_at", "is", null)
     .execute();
 
-  const boardLinks = await db
+  const memberLinks = await db
     .selectFrom("deck_members as dm")
     .innerJoin("decks as d", "d.id", "dm.deck_id")
     .selectAll("d")
-    .select(["dm.board_role"])
+    .select(["dm.board_role", "dm.share_role"])
     .where("dm.user_id", "=", userId)
     .where("dm.included", "=", true)
-    .where("d.kind", "=", "board")
     .where("d.deleted_at", "is", null)
+    .where((eb) => eb.or([eb("d.kind", "=", "board"), eb("d.owner_id", "!=", userId)]))
     .execute();
 
-  const allIds = [...personalDecks.map((d) => d.id), ...boardLinks.map((d) => d.id)];
-  const stats = await deckStatsForUser(userId, allIds, now);
+  const allDeckRows: DeckRow[] = [...personalDecks, ...memberLinks];
+  const allIds = allDeckRows.map((d) => d.id);
+  const [stats, summaries] = await Promise.all([
+    deckStatsForUser(userId, allIds, now),
+    buildDeckMemberSummaries(allDeckRows),
+  ]);
 
   const result: DeckPublic[] = [];
   for (const d of personalDecks) {
     const s = stats.get(d.id) ?? { cardCount: 0, dueCount: 0 };
-    result.push(toDeckPublic(d, { canEdit: true, ...s }));
+    const sum = summaries.get(d.id) ?? { memberCount: 1, membersPreview: [] };
+    result.push(
+      toDeckPublic(d, {
+        canEdit: true,
+        isOwner: true,
+        accessRole: "owner",
+        memberCount: sum.memberCount,
+        membersPreview: sum.membersPreview,
+        ...s,
+      }),
+    );
   }
-  for (const d of boardLinks) {
+  for (const d of memberLinks) {
     const s = stats.get(d.id) ?? { cardCount: 0, dueCount: 0 };
-    result.push(toDeckPublic(d, { canEdit: d.board_role === "teacher", ...s }));
+    const sum = summaries.get(d.id) ?? { memberCount: 1, membersPreview: [] };
+    const role: DeckAccessRole =
+      d.kind === "personal"
+        ? d.share_role === "editor"
+          ? "editor"
+          : "viewer"
+        : d.board_role === "teacher"
+          ? "editor"
+          : "viewer";
+    result.push(
+      toDeckPublic(d, {
+        canEdit: role === "editor",
+        isOwner: false,
+        accessRole: role,
+        memberCount: sum.memberCount,
+        membersPreview: sum.membersPreview,
+        ...s,
+      }),
+    );
   }
   result.sort((a, b) => b.updatedAt - a.updatedAt);
   return result;
@@ -422,8 +567,10 @@ export async function getUserDeckWithCards(
   userId: string,
   deckId: string,
 ): Promise<{ deck: DeckPublic; cards: CardPublic[] }> {
-  const { deck, canRead, canEdit } = await resolveDeckAccess(userId, deckId);
+  const { deck, canRead, canEdit, isOwner, accessRole } = await resolveDeckAccess(userId, deckId);
   if (!canRead) throw new ApiError("forbidden");
+  const summaries = await buildDeckMemberSummaries([deck]);
+  const sum = summaries.get(deck.id) ?? { memberCount: 1, membersPreview: [] };
 
   const now = Date.now();
   const rows = await db
@@ -472,7 +619,15 @@ export async function getUserDeckWithCards(
   });
 
   return {
-    deck: toDeckPublic(deck, { canEdit, cardCount: cards.length, dueCount }),
+    deck: toDeckPublic(deck, {
+      canEdit,
+      isOwner,
+      accessRole,
+      memberCount: sum.memberCount,
+      membersPreview: sum.membersPreview,
+      cardCount: cards.length,
+      dueCount,
+    }),
     cards,
   };
 }
@@ -554,7 +709,7 @@ export async function updateDeckMeta(
   deckId: string,
   patch: { title?: string; description?: string; language?: string; srsSettings?: Partial<SrsSettings> },
 ): Promise<DeckPublic> {
-  const { deck, canEdit } = await resolveDeckAccess(userId, deckId);
+  const { deck, canEdit, isOwner, accessRole } = await resolveDeckAccess(userId, deckId);
   if (!canEdit) throw new ApiError("forbidden");
 
   const now = Date.now();
@@ -571,8 +726,20 @@ export async function updateDeckMeta(
     .returningAll()
     .executeTakeFirstOrThrow();
 
-  const stats = (await deckStatsForUser(userId, [deckId], now)).get(deckId) ?? { cardCount: 0, dueCount: 0 };
-  return toDeckPublic(updated, { canEdit: true, ...stats });
+  const [statsMap, summaries] = await Promise.all([
+    deckStatsForUser(userId, [deckId], now),
+    buildDeckMemberSummaries([updated]),
+  ]);
+  const stats = statsMap.get(deckId) ?? { cardCount: 0, dueCount: 0 };
+  const sum = summaries.get(deckId) ?? { memberCount: 1, membersPreview: [] };
+  return toDeckPublic(updated, {
+    canEdit: true,
+    isOwner,
+    accessRole,
+    memberCount: sum.memberCount,
+    membersPreview: sum.membersPreview,
+    ...stats,
+  });
 }
 
 async function unsubscribeFromBoardDeck(trx: Trx, userId: string, deckId: string, now: number): Promise<boolean> {
@@ -596,13 +763,12 @@ export async function deletePersonalDeck(userId: string, deckId: string): Promis
   if (!deck) throw new ApiError("not_found");
 
   const now = Date.now();
-  if (deck.kind === "board") {
+  if (deck.kind === "board" || deck.owner_id !== userId) {
     const removed = await unsubscribeFromBoardDeck(db, userId, deckId, now);
     if (!removed) throw new ApiError("forbidden");
     return;
   }
 
-  if (deck.owner_id !== userId) throw new ApiError("forbidden");
   await db.updateTable("decks").set({ deleted_at: now, updated_at: now }).where("id", "=", deckId).execute();
 }
 
@@ -850,7 +1016,7 @@ export async function submitReviews(
       .where((eb) =>
         eb.or([
           eb.and([eb("d.kind", "=", "personal"), eb("d.owner_id", "=", userId)]),
-          eb.and([eb("d.kind", "=", "board"), eb("dm.user_id", "is not", null)]),
+          eb("dm.user_id", "is not", null),
         ]),
       )
       .execute();
@@ -954,10 +1120,22 @@ export async function pullSyncState(userId: string, sinceMs: number): Promise<{
   const deletedDeckRows =
     sinceMs > 0
       ? await db
-          .selectFrom("decks")
-          .select("id")
-          .where("owner_id", "=", userId)
-          .where("deleted_at", ">", sinceMs)
+          .selectFrom("decks as d")
+          .leftJoin("deck_members as dm", (join) =>
+            join.onRef("dm.deck_id", "=", "d.id").on("dm.user_id", "=", userId),
+          )
+          .select("d.id")
+          .where((eb) =>
+            eb.or([
+              eb.and([eb("d.owner_id", "=", userId), eb("d.deleted_at", ">", sinceMs)]),
+              eb.and([eb("dm.user_id", "is not", null), eb("d.deleted_at", ">", sinceMs)]),
+              eb.and([
+                eb("dm.user_id", "is not", null),
+                eb("dm.included", "=", false),
+                eb("dm.updated_at", ">", sinceMs),
+              ]),
+            ]),
+          )
           .execute()
       : [];
 
@@ -1084,18 +1262,21 @@ export async function pushSyncMutations(
             deleted_at: null,
           })
           .execute();
-      } else if (existing.kind === "personal" && existing.owner_id === userId && existing.deleted_at === null) {
-        await trx
-          .updateTable("decks")
-          .set({
-            title,
-            description: (d.description ?? existing.description).trim().slice(0, 500),
-            language: (d.language ?? existing.language).trim().slice(0, 20) || existing.language,
-            srs_settings: d.srsSettings ? (JSON.stringify(normalizeSrsSettings(d.srsSettings)) as unknown as SrsSettings) : existing.srs_settings,
-            updated_at: now,
-          })
-          .where("id", "=", d.id)
-          .execute();
+      } else if (existing.kind === "personal" && existing.deleted_at === null) {
+        const access = await resolveDeckAccess(userId, d.id, trx).catch(() => null);
+        if (access?.canEdit) {
+          await trx
+            .updateTable("decks")
+            .set({
+              title,
+              description: (d.description ?? existing.description).trim().slice(0, 500),
+              language: (d.language ?? existing.language).trim().slice(0, 20) || existing.language,
+              srs_settings: d.srsSettings ? (JSON.stringify(normalizeSrsSettings(d.srsSettings)) as unknown as SrsSettings) : existing.srs_settings,
+              updated_at: now,
+            })
+            .where("id", "=", d.id)
+            .execute();
+        }
       }
     }
 
@@ -1107,7 +1288,7 @@ export async function pushSyncMutations(
         .where("deleted_at", "is", null)
         .executeTakeFirst();
       if (!target) continue;
-      if (target.kind === "board") {
+      if (target.kind === "board" || target.owner_id !== userId) {
         await unsubscribeFromBoardDeck(trx, userId, deckId, now);
       } else if (target.owner_id === userId) {
         await trx
@@ -2041,4 +2222,331 @@ export async function deleteNotebookDeck(input: {
     return;
   }
   await deletePersonalDeck(input.userId, deck.id);
+}
+
+
+// ---------------------------------------------------------------------------
+// Personal Deck Sharing & Invite Links
+// ---------------------------------------------------------------------------
+
+function generateInviteToken(): string {
+  return randomBytes(12).toString("base64url");
+}
+
+export async function getDeckAccessInfo(
+  userId: string,
+  deckId: string,
+): Promise<{
+  deck: DeckPublic;
+  myRole: DeckAccessRole;
+  members: DeckMemberPublic[];
+  invites: { viewer: DeckInvitePublic | null; editor: DeckInvitePublic | null } | null;
+}> {
+  const { deck, canRead, isOwner, accessRole } = await resolveDeckAccess(userId, deckId);
+  if (!canRead) throw new ApiError("forbidden");
+
+  const memberRows = await db
+    .selectFrom("deck_members")
+    .selectAll()
+    .where("deck_id", "=", deckId)
+    .where("included", "=", true)
+    .orderBy("created_at", "asc")
+    .execute();
+
+  const ids = new Set<string>();
+  if (deck.kind === "personal") ids.add(deck.owner_id);
+  for (const m of memberRows) ids.add(m.user_id);
+
+  const idUsers = await fetchIdUsersBatch(Array.from(ids)).catch(() => new Map());
+
+  const members: DeckMemberPublic[] = [];
+  if (deck.kind === "personal") {
+    const ownerUser = idUsers.get(deck.owner_id);
+    members.push({
+      userId: deck.owner_id,
+      name: ownerUser?.name ?? "Owner",
+      email: ownerUser?.email ?? "",
+      avatarUrl: ownerUser?.avatarUrl ?? null,
+      role: "owner",
+      source: "owner",
+      isSelf: deck.owner_id === userId,
+      joinedAt: deck.created_at,
+    });
+    for (const m of memberRows) {
+      if (m.user_id === deck.owner_id) continue;
+      const u = idUsers.get(m.user_id);
+      members.push({
+        userId: m.user_id,
+        name: u?.name ?? "Member",
+        email: u?.email ?? "",
+        avatarUrl: u?.avatarUrl ?? null,
+        role: m.share_role === "editor" ? "editor" : "viewer",
+        source: "invite",
+        isSelf: m.user_id === userId,
+        joinedAt: m.created_at,
+      });
+    }
+  } else {
+    for (const m of memberRows) {
+      const u = idUsers.get(m.user_id);
+      members.push({
+        userId: m.user_id,
+        name: u?.name ?? "Member",
+        email: u?.email ?? "",
+        avatarUrl: u?.avatarUrl ?? null,
+        role: m.board_role === "teacher" ? "editor" : "viewer",
+        source: "board",
+        isSelf: m.user_id === userId,
+        joinedAt: m.created_at,
+      });
+    }
+  }
+
+  let invites: { viewer: DeckInvitePublic | null; editor: DeckInvitePublic | null } | null = null;
+  if (isOwner && deck.kind === "personal") {
+    const inviteRows = await db
+      .selectFrom("deck_invites")
+      .selectAll()
+      .where("deck_id", "=", deckId)
+      .where("revoked_at", "is", null)
+      .orderBy("created_at", "desc")
+      .execute();
+
+    const viewerRow = inviteRows.find((r) => r.role === "viewer");
+    const editorRow = inviteRows.find((r) => r.role === "editor");
+    invites = {
+      viewer: viewerRow ? { role: "viewer", token: viewerRow.token, createdAt: viewerRow.created_at } : null,
+      editor: editorRow ? { role: "editor", token: editorRow.token, createdAt: editorRow.created_at } : null,
+    };
+  }
+
+  const now = Date.now();
+  const stats = (await deckStatsForUser(userId, [deckId], now)).get(deckId) ?? { cardCount: 0, dueCount: 0 };
+  const preview = members.slice(0, 6).map((m) => ({ userId: m.userId, name: m.name, role: m.role }));
+
+  return {
+    deck: toDeckPublic(deck, {
+      canEdit: accessRole === "owner" || accessRole === "editor",
+      isOwner,
+      accessRole,
+      memberCount: members.length,
+      membersPreview: members.length > 1 || !isOwner ? preview : [],
+      ...stats,
+    }),
+    myRole: accessRole,
+    members,
+    invites,
+  };
+}
+
+export async function createOrGetDeckInvite(
+  userId: string,
+  deckId: string,
+  role: DeckShareRole,
+  reset = false,
+): Promise<DeckInvitePublic> {
+  const { deck, isOwner } = await resolveDeckAccess(userId, deckId);
+  if (deck.kind !== "personal" || !isOwner) {
+    throw new ApiError("forbidden", "Only the deck owner can manage invite links");
+  }
+
+  const now = Date.now();
+  return withTransaction(async (trx) => {
+    if (!reset) {
+      const existing = await trx
+        .selectFrom("deck_invites")
+        .selectAll()
+        .where("deck_id", "=", deckId)
+        .where("role", "=", role)
+        .where("revoked_at", "is", null)
+        .orderBy("created_at", "desc")
+        .executeTakeFirst();
+      if (existing) {
+        return { role: existing.role, token: existing.token, createdAt: existing.created_at };
+      }
+    }
+
+    await trx
+      .updateTable("deck_invites")
+      .set({ revoked_at: now })
+      .where("deck_id", "=", deckId)
+      .where("role", "=", role)
+      .where("revoked_at", "is", null)
+      .execute();
+
+    const token = generateInviteToken();
+    await trx
+      .insertInto("deck_invites")
+      .values({
+        id: newId(),
+        deck_id: deckId,
+        token,
+        role,
+        created_by: userId,
+        created_at: now,
+        revoked_at: null,
+      })
+      .execute();
+
+    return { role, token, createdAt: now };
+  });
+}
+
+export async function revokeDeckInvite(
+  userId: string,
+  deckId: string,
+  role: DeckShareRole,
+): Promise<void> {
+  const { deck, isOwner } = await resolveDeckAccess(userId, deckId);
+  if (deck.kind !== "personal" || !isOwner) {
+    throw new ApiError("forbidden", "Only the deck owner can revoke invite links");
+  }
+  await db
+    .updateTable("deck_invites")
+    .set({ revoked_at: Date.now() })
+    .where("deck_id", "=", deckId)
+    .where("role", "=", role)
+    .where("revoked_at", "is", null)
+    .execute();
+}
+
+export async function acceptDeckInvite(
+  userId: string,
+  rawToken: string,
+): Promise<{ deck: DeckPublic; role: DeckAccessRole }> {
+  const token = rawToken.trim();
+  if (!token) throw new ApiError("not_found", "Invite link is invalid or has expired");
+
+  const invite = await db
+    .selectFrom("deck_invites as di")
+    .innerJoin("decks as d", "d.id", "di.deck_id")
+    .select([
+      "di.id as invite_id",
+      "di.deck_id",
+      "di.role",
+      "d.kind",
+      "d.owner_id",
+    ])
+    .where("di.token", "=", token)
+    .where("di.revoked_at", "is", null)
+    .where("d.deleted_at", "is", null)
+    .executeTakeFirst();
+
+  if (!invite || invite.kind !== "personal") {
+    throw new ApiError("not_found", "Invite link is invalid or has expired");
+  }
+
+  if (invite.owner_id === userId) {
+    const detail = await getUserDeckWithCards(userId, invite.deck_id);
+    return { deck: detail.deck, role: "owner" };
+  }
+
+  const now = Date.now();
+  const effectiveRole = await withTransaction(async (trx) => {
+    const existing = await trx
+      .selectFrom("deck_members")
+      .selectAll()
+      .where("deck_id", "=", invite.deck_id)
+      .where("user_id", "=", userId)
+      .executeTakeFirst();
+
+    const nextRole: DeckShareRole =
+      existing && existing.included && existing.share_role === "editor"
+        ? "editor"
+        : invite.role;
+
+    if (!existing) {
+      await trx
+        .insertInto("deck_members")
+        .values({
+          deck_id: invite.deck_id,
+          user_id: userId,
+          board_role: nextRole === "editor" ? "teacher" : "student",
+          share_role: nextRole,
+          source: "invite",
+          included: true,
+          created_at: now,
+          updated_at: now,
+        })
+        .execute();
+    } else {
+      await trx
+        .updateTable("deck_members")
+        .set({
+          board_role: nextRole === "editor" ? "teacher" : "student",
+          share_role: nextRole,
+          source: "invite",
+          included: true,
+          updated_at: now,
+        })
+        .where("deck_id", "=", invite.deck_id)
+        .where("user_id", "=", userId)
+        .execute();
+    }
+    return nextRole;
+  });
+
+  const detail = await getUserDeckWithCards(userId, invite.deck_id);
+  return { deck: detail.deck, role: effectiveRole };
+}
+
+export async function updateSharedMemberRole(
+  actorId: string,
+  deckId: string,
+  targetUserId: string,
+  role: DeckShareRole,
+) {
+  const { deck, isOwner } = await resolveDeckAccess(actorId, deckId);
+  if (deck.kind !== "personal" || !isOwner) {
+    throw new ApiError("forbidden", "Only the deck owner can change member roles");
+  }
+  if (targetUserId === deck.owner_id) {
+    throw new ApiError("validation_error", "Owner role cannot be changed");
+  }
+
+  const now = Date.now();
+  const res = await db
+    .updateTable("deck_members")
+    .set({
+      share_role: role,
+      board_role: role === "editor" ? "teacher" : "student",
+      updated_at: now,
+    })
+    .where("deck_id", "=", deckId)
+    .where("user_id", "=", targetUserId)
+    .where("included", "=", true)
+    .executeTakeFirst();
+
+  if (Number(res.numUpdatedRows ?? 0) === 0) {
+    throw new ApiError("not_found", "Member not found");
+  }
+
+  return getDeckAccessInfo(actorId, deckId);
+}
+
+export async function removeSharedMember(
+  actorId: string,
+  deckId: string,
+  targetUserId: string,
+): Promise<void> {
+  const { deck, isOwner } = await resolveDeckAccess(actorId, deckId);
+  if (actorId !== targetUserId && (deck.kind !== "personal" || !isOwner)) {
+    throw new ApiError("forbidden", "Only the deck owner can remove members");
+  }
+  if (targetUserId === deck.owner_id) {
+    throw new ApiError("validation_error", "Deck owner cannot be removed");
+  }
+
+  const now = Date.now();
+  const res = await db
+    .updateTable("deck_members")
+    .set({ included: false, updated_at: now })
+    .where("deck_id", "=", deckId)
+    .where("user_id", "=", targetUserId)
+    .where("included", "=", true)
+    .executeTakeFirst();
+
+  if (Number(res.numUpdatedRows ?? 0) === 0) {
+    throw new ApiError("not_found", "Member not found");
+  }
 }

@@ -3,7 +3,9 @@ export type Theme = "light" | "dark";
 export type DeckKind = "personal" | "board";
 export type RecipientMode = "all_students" | "custom";
 export type BoardRole = "teacher" | "student";
-export type DeckMemberSource = "auto_student" | "manual";
+export type DeckMemberSource = "auto_student" | "manual" | "invite";
+export type DeckShareRole = "editor" | "viewer";
+export type DeckAccessRole = "owner" | DeckShareRole;
 export type CardState = "new" | "learning" | "review" | "relearning";
 export type ReviewRating = 1 | 2 | 3 | 4;
 
@@ -35,6 +37,12 @@ export interface UserPublic {
   createdAt: number;
 }
 
+export interface DeckMemberPreview {
+  userId: Id;
+  name: string;
+  role: DeckAccessRole;
+}
+
 export interface DeckPublic {
   id: Id;
   kind: DeckKind;
@@ -49,10 +57,31 @@ export interface DeckPublic {
   widgetElementId: Id | null;
   recipientMode: RecipientMode;
   canEdit: boolean;
+  isOwner: boolean;
+  accessRole: DeckAccessRole;
+  memberCount: number;
+  membersPreview: DeckMemberPreview[];
   cardCount: number;
   dueCount: number;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface DeckMemberPublic {
+  userId: Id;
+  name: string;
+  email: string;
+  avatarUrl: string | null;
+  role: DeckAccessRole;
+  source: "owner" | "invite" | "board";
+  isSelf: boolean;
+  joinedAt: number;
+}
+
+export interface DeckInvitePublic {
+  role: DeckShareRole;
+  token: string;
+  createdAt: number;
 }
 
 export interface CardProgressPublic {

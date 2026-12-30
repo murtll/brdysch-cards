@@ -90,6 +90,22 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.get("/api/health", async () => ({ ok: true }));
 
+  app.get("/.well-known/apple-app-site-association", async (_request, reply) => {
+    reply.header("Cache-Control", "public, max-age=3600");
+    return {
+      applinks: {
+        apps: [],
+        details: [
+          {
+            appIDs: ["2UX429TD9H.online.brdysch.brdyschCards"],
+            paths: ["/join/*"],
+            components: [{ "/": "/join/*", comment: "Brdysch Cards deck invite links" }],
+          },
+        ],
+      },
+    };
+  });
+
   await app.register(
     async (api) => {
       await api.register(authRoutes);

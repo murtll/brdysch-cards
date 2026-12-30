@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../../domain/csv_importer.dart';
@@ -19,6 +21,10 @@ class LocalDecks extends Table {
   TextColumn get boardTitle => text().nullable()();
   TextColumn get recipientMode => text().withDefault(const Constant('custom'))();
   BoolColumn get canEdit => boolean().withDefault(const Constant(true))();
+  BoolColumn get isOwner => boolean().withDefault(const Constant(true))();
+  TextColumn get accessRole => text().withDefault(const Constant('owner'))();
+  IntColumn get memberCount => integer().withDefault(const Constant(1))();
+  TextColumn get membersPreviewJson => text().withDefault(const Constant('[]'))();
   BoolColumn get syncPending => boolean().withDefault(const Constant(false))();
   IntColumn get updatedAt => integer()();
   IntColumn get deletedAt => integer().nullable()();
@@ -73,6 +79,48 @@ class LocalReviewLogs extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+class DeckMemberPreviewItem {
+  const DeckMemberPreviewItem({
+    required this.userId,
+    required this.name,
+    required this.role,
+  });
+
+  final String userId;
+  final String name;
+  final String role; // 'owner' | 'editor' | 'viewer'
+
+  factory DeckMemberPreviewItem.fromJson(Map<String, dynamic> json) {
+    return DeckMemberPreviewItem(
+      userId: (json['userId'] as String?) ?? '',
+      name: (json['name'] as String?) ?? 'Member',
+      role: (json['role'] as String?) ?? 'viewer',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'userId': userId,
+        'name': name,
+        'role': role,
+      };
+
+  static List<DeckMemberPreviewItem> decodeList(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map>()
+          .map((m) => DeckMemberPreviewItem.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static String encodeList(List<DeckMemberPreviewItem> items) =>
+      jsonEncode(items.map((e) => e.toJson()).toList());
+}
+
 class DeckView {
   const DeckView({
     required this.id,
@@ -87,6 +135,10 @@ class DeckView {
     this.boardTitle,
     required this.recipientMode,
     required this.canEdit,
+    this.isOwner = true,
+    this.accessRole = 'owner',
+    this.memberCount = 1,
+    this.membersPreview = const [],
     required this.updatedAt,
     required this.cardCount,
     required this.dueCount,
@@ -104,11 +156,16 @@ class DeckView {
   final String? boardTitle;
   final String recipientMode;
   final bool canEdit;
+  final bool isOwner;
+  final String accessRole;
+  final int memberCount;
+  final List<DeckMemberPreviewItem> membersPreview;
   final int updatedAt;
   final int cardCount;
   final int dueCount;
 
   bool get isBoard => kind == 'board';
+  bool get isShared => memberCount > 1 || !isOwner;
 }
 
 class CardView {
@@ -138,7 +195,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? openAppDatabaseConnection());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -154,6 +211,12 @@ class AppDatabase extends _$AppDatabase {
           }
           if (from < 4) {
             await m.addColumn(localDecks, localDecks.boardTitle);
+          }
+          if (from < 5) {
+            await m.addColumn(localDecks, localDecks.isOwner);
+            await m.addColumn(localDecks, localDecks.accessRole);
+            await m.addColumn(localDecks, localDecks.memberCount);
+            await m.addColumn(localDecks, localDecks.membersPreviewJson);
           }
         },
       );
@@ -201,6 +264,10 @@ class AppDatabase extends _$AppDatabase {
             boardTitle: d.boardTitle,
             recipientMode: d.recipientMode,
             canEdit: d.canEdit,
+            isOwner: d.isOwner,
+            accessRole: d.accessRole,
+            memberCount: d.memberCount,
+            membersPreview: DeckMemberPreviewItem.decodeList(d.membersPreviewJson),
             updatedAt: d.updatedAt,
             cardCount: cards.length,
             dueCount: due,
@@ -367,6 +434,24 @@ class AppDatabase extends _$AppDatabase {
         learnedSyncPending: const Value(true),
         lastReviewedAt: Value(existing?.lastReviewedAt),
         updatedAt: now,
+      ),
+    );
+  }
+
+  Future<void> updateDeckAccessPreview(
+    String deckId, {
+    required int memberCount,
+    required List<DeckMemberPreviewItem> preview,
+    required String accessRole,
+    required bool isOwner,
+  }) async {
+    await (update(localDecks)..where((d) => d.id.equals(deckId))).write(
+      LocalDecksCompanion(
+        memberCount: Value(memberCount),
+        membersPreviewJson: Value(DeckMemberPreviewItem.encodeList(preview)),
+        accessRole: Value(accessRole),
+        isOwner: Value(isOwner),
+        canEdit: Value(accessRole == 'owner' || accessRole == 'editor'),
       ),
     );
   }
@@ -761,6 +846,12 @@ class AppDatabase extends _$AppDatabase {
             boardTitle: Value(d['boardTitle'] as String?),
             recipientMode: Value((d['recipientMode'] as String?) ?? 'custom'),
             canEdit: Value((d['canEdit'] as bool?) ?? false),
+            isOwner: Value((d['isOwner'] as bool?) ?? ((d['kind'] as String) == 'personal')),
+            accessRole: Value((d['accessRole'] as String?) ?? (((d['canEdit'] as bool?) ?? false) ? 'owner' : 'viewer')),
+            memberCount: Value((d['memberCount'] as num?)?.toInt() ?? 1),
+            membersPreviewJson: Value(
+              jsonEncode((d['membersPreview'] as List?) ?? const []),
+            ),
             syncPending: const Value(false),
             updatedAt: (d['updatedAt'] as num).toInt(),
             deletedAt: const Value(null),

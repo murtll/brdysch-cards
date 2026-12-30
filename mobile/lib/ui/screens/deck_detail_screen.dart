@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -9,6 +13,7 @@ import '../../domain/srs.dart';
 import '../../state/app_controller.dart';
 import '../../theme/brdysch_theme.dart';
 import '../widgets/apple_ui.dart';
+import '../widgets/deck_access_sheet.dart';
 import '../widgets/deck_settings_sheet.dart';
 import 'csv_import_screen.dart';
 import 'study_screen.dart';
@@ -36,6 +41,9 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
   void initState() {
     super.initState();
     _initTts();
+    if (widget.controller.isSignedIn) {
+      unawaited(widget.controller.refreshDeckAccess(widget.deckId).catchError((_) => null));
+    }
   }
 
   Future<void> _initTts() async {
@@ -161,7 +169,44 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
     await widget.controller.setDeckLanguage(deck, picked);
   }
 
+  Future<void> _exportCsv(DeckView deck) async {
+    if (deck.cardCount == 0) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No words in this deck to export yet.')),
+      );
+      return;
+    }
+    final res = await widget.controller.exportDeckCsv(deck);
+    if (!mounted) return;
+    if (res.shared) {
+      if (kIsWeb) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Downloaded ${res.filename}')),
+        );
+      }
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: res.csv));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('CSV copied to clipboard.')),
+    );
+  }
+
+  Future<void> _openAccessSheet(DeckView deck) async {
+    final leftDeck = await showDeckAccessSheet(
+      context: context,
+      controller: widget.controller,
+      deck: deck,
+    );
+    if (leftDeck == true && mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
   Future<void> _openDeckActions(DeckView deck) async {
+    final isLeave = deck.isBoard || !deck.isOwner;
     await showCupertinoModalPopup<void>(
       context: context,
       builder: (ctx) => CupertinoActionSheet(
@@ -170,11 +215,29 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
           CupertinoActionSheetAction(
             onPressed: () {
               Navigator.of(ctx).pop();
+              _openAccessSheet(deck);
+            },
+            child: Text(
+              deck.isOwner && !deck.isBoard
+                  ? 'Share & access (${deck.memberCount})'
+                  : 'Who has access (${deck.memberCount})',
+            ),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _exportCsv(deck);
+            },
+            child: const Text('Export deck to CSV'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
               showDeckSettingsSheet(context: context, controller: widget.controller, deck: deck);
             },
             child: const Text('Deck settings (language & intervals)'),
           ),
-          if (deck.isBoard)
+          if (deck.isBoard || !deck.isOwner)
             CupertinoActionSheetAction(
               onPressed: () {
                 Navigator.of(ctx).pop();
@@ -214,11 +277,17 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
               final confirmed = await showCupertinoDialog<bool>(
                 context: context,
                 builder: (dCtx) => CupertinoAlertDialog(
-                  title: Text(deck.isBoard ? 'Remove board deck?' : 'Delete deck?'),
+                  title: Text(
+                    deck.isBoard
+                        ? 'Remove board deck?'
+                        : (!deck.isOwner ? 'Leave shared deck?' : 'Delete deck?'),
+                  ),
                   content: Text(
                     deck.isBoard
                         ? '“${deck.title}” will be removed from your app, while staying available for other board members.'
-                        : '“${deck.title}” and its cards will be deleted.',
+                        : (!deck.isOwner
+                            ? '“${deck.title}” will be removed from your account, while staying available for other members.'
+                            : '“${deck.title}” and its cards will be deleted for everyone.'),
                   ),
                   actions: [
                     CupertinoDialogAction(
@@ -228,7 +297,7 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
                     CupertinoDialogAction(
                       isDestructiveAction: true,
                       onPressed: () => Navigator.of(dCtx).pop(true),
-                      child: Text(deck.isBoard ? 'Remove' : 'Delete'),
+                      child: Text(deck.isBoard ? 'Remove' : (!deck.isOwner ? 'Leave' : 'Delete')),
                     ),
                   ],
                 ),
@@ -238,7 +307,11 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
                 if (mounted) Navigator.of(context).pop();
               }
             },
-            child: Text(deck.isBoard ? 'Remove from my decks' : 'Delete deck'),
+            child: Text(
+              deck.isBoard
+                  ? 'Remove from my decks'
+                  : (isLeave ? 'Leave shared deck' : 'Delete deck'),
+            ),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(
@@ -267,6 +340,7 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
         }
 
         final lang = findDeckLanguage(deck.language);
+        final ownerPreview = deck.membersPreview.where((m) => m.role == 'owner').firstOrNull;
 
         return Scaffold(
           appBar: AppBar(
@@ -318,7 +392,7 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
 
               return Column(
                 children: [
-                  if (deck.isBoard && !deck.canEdit)
+                  if (!deck.canEdit)
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -332,7 +406,13 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              deck.boardTitle != null && deck.boardTitle!.isNotEmpty ? 'From board “${deck.boardTitle}” (read-only).' : 'From a Brdysch board (read-only).',
+                              deck.isBoard
+                                  ? (deck.boardTitle != null && deck.boardTitle!.isNotEmpty
+                                      ? 'From board “${deck.boardTitle}” (read-only).'
+                                      : 'From a Brdysch board (read-only).')
+                                  : (ownerPreview != null
+                                      ? 'Shared by ${ownerPreview.name} (read-only).'
+                                      : 'Shared deck (read-only).'),
                               style: TextStyle(fontSize: 12, color: c.inkMuted),
                             ),
                           ),
@@ -345,7 +425,16 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
                       ),
                     ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: _DeckAccessStrip(
+                      deck: deck,
+                      currentUserId: ownerId,
+                      currentUserName: widget.controller.user?.name ?? 'You',
+                      onTap: () => _openAccessSheet(deck),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
                     child: Row(
                       children: [
                         Expanded(
@@ -428,108 +517,83 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
                               final isDueNow = !isLearned && (card.progress == null || card.progress!.dueAt <= nowMs);
                               return Card(
                                 child: InkWell(
+                                  onTap: deck.canEdit ? () => _showCardSheet(existing: card) : null,
                                   borderRadius: BorderRadius.circular(10),
-                                  onTap: isLearned && !deck.canEdit
-                                      ? () => showCupertinoModalPopup<void>(
-                                            context: context,
-                                            builder: (ctx) => CupertinoActionSheet(
-                                              title: Text(card.front),
-                                              actions: [
-                                                CupertinoActionSheetAction(
-                                                  onPressed: () {
-                                                    Navigator.of(ctx).pop();
-                                                    widget.controller.setCardLearned(card.id, false);
-                                                  },
-                                                  child: const Text('Resume studying'),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                card.front,
+                                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.ink),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                card.back,
+                                                style: TextStyle(fontSize: 13, color: c.inkSoft),
+                                              ),
+                                              if (card.example.isNotEmpty) ...[
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  card.example,
+                                                  style: TextStyle(fontSize: 11, color: c.inkMuted),
                                                 ),
                                               ],
-                                              cancelButton: CupertinoActionSheetAction(
-                                                isDefaultAction: true,
-                                                onPressed: () => Navigator.of(ctx).pop(),
-                                                child: const Text('Cancel'),
-                                              ),
-                                            ),
-                                          )
-                                      : null,
-                                  child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              card.front,
-                                              style: TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w600,
-                                                color: c.ink,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              card.back,
-                                              style: TextStyle(fontSize: 13, color: c.inkSoft),
-                                            ),
-                                            if (card.example.isNotEmpty) ...[
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                card.example,
-                                                style: TextStyle(fontSize: 11, color: c.inkMuted),
-                                              ),
-                                            ],
-                                            if (isLearned) ...[
-                                              const SizedBox(height: 6),
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                decoration: BoxDecoration(
-                                                  color: c.successSoft,
-                                                  borderRadius: BorderRadius.circular(4),
-                                                ),
-                                                child: Text(
-                                                  'Learned',
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: c.success,
+                                              if (isLearned) ...[
+                                                const SizedBox(height: 6),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: c.successSoft,
+                                                    borderRadius: BorderRadius.circular(4),
+                                                  ),
+                                                  child: Text(
+                                                    'Learned',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: c.success,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                            ] else if (dueLabel != null) ...[
-                                              const SizedBox(height: 5),
-                                              Text(
-                                                dueLabel,
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: isDueNow ? FontWeight.w500 : FontWeight.w400,
-                                                  color: isDueNow && card.progress != null ? c.accent : c.inkFaint,
+                                              ] else if (dueLabel != null) ...[
+                                                const SizedBox(height: 5),
+                                                Text(
+                                                  dueLabel,
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: isDueNow ? FontWeight.w500 : FontWeight.w400,
+                                                    color: isDueNow && card.progress != null ? c.accent : c.inkFaint,
+                                                  ),
                                                 ),
-                                              ),
+                                              ],
                                             ],
-                                          ],
-                                        ),
-                                      ),
-                                      CupertinoButton(
-                                        padding: const EdgeInsets.all(6),
-                                        onPressed: () => _speak(card.front, deck.language),
-                                        child: Icon(LucideIcons.volume2, size: 17, color: c.inkMuted),
-                                      ),
-                                      if (deck.canEdit) ...[
-                                        CupertinoButton(
-                                          padding: const EdgeInsets.all(6),
-                                          onPressed: () => _showCardSheet(existing: card),
-                                          child: Icon(LucideIcons.pencil, size: 16, color: c.inkMuted),
+                                          ),
                                         ),
                                         CupertinoButton(
                                           padding: const EdgeInsets.all(6),
-                                          onPressed: () => widget.controller.deleteCard(card.id, deck.id),
-                                          child: Icon(LucideIcons.trash2, size: 16, color: c.danger),
+                                          onPressed: () => _speak(card.front, deck.language),
+                                          child: Icon(LucideIcons.volume2, size: 17, color: c.inkMuted),
                                         ),
+                                        if (deck.canEdit) ...[
+                                          CupertinoButton(
+                                            padding: const EdgeInsets.all(6),
+                                            onPressed: () => _showCardSheet(existing: card),
+                                            child: Icon(LucideIcons.pencil, size: 16, color: c.inkMuted),
+                                          ),
+                                          CupertinoButton(
+                                            padding: const EdgeInsets.all(6),
+                                            onPressed: () => widget.controller.deleteCard(card.id, deck.id),
+                                            child: Icon(LucideIcons.trash2, size: 16, color: c.danger),
+                                          ),
+                                        ],
                                       ],
-                                    ],
+                                    ),
                                   ),
-                                ),
                                 ),
                               );
                             },
@@ -541,6 +605,136 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+class _DeckAccessStrip extends StatelessWidget {
+  const _DeckAccessStrip({
+    required this.deck,
+    required this.currentUserId,
+    required this.currentUserName,
+    required this.onTap,
+  });
+
+  final DeckView deck;
+  final String currentUserId;
+  final String currentUserName;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.bc;
+    final preview = deck.membersPreview;
+    final avatars = preview.isNotEmpty
+        ? preview.take(3).toList()
+        : [
+            DeckMemberPreviewItem(
+              userId: currentUserId,
+              name: currentUserName,
+              role: deck.accessRole,
+            ),
+          ];
+
+    final isOnlyYou = deck.memberCount <= 1 && deck.isOwner && !deck.isBoard;
+    final titleText = isOnlyYou
+        ? 'Only you have access'
+        : '${deck.memberCount} ${deck.memberCount == 1 ? 'person has' : 'people have'} access';
+
+    String summaryText;
+    if (isOnlyYou) {
+      summaryText = 'Share via invite link (Editor or Viewer)';
+    } else if (preview.isEmpty) {
+      summaryText = 'Tap to view members';
+    } else {
+      summaryText = preview
+          .map((m) {
+            final labelName = m.userId == currentUserId ? 'You' : m.name.split(' ').first;
+            final roleLabel = switch (m.role) {
+              'owner' => 'Owner',
+              'editor' => 'Editor',
+              _ => 'Viewer',
+            };
+            return '$labelName ($roleLabel)';
+          })
+          .join(' · ');
+    }
+
+    final stackWidth = 28.0 + (avatars.length - 1) * 18.0;
+
+    return Card(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              SizedBox(
+                width: stackWidth,
+                height: 28,
+                child: Stack(
+                  children: [
+                    for (var i = 0; i < avatars.length; i++)
+                      Positioned(
+                        left: i * 18.0,
+                        child: DeckAvatar(
+                          name: avatars[i].name,
+                          colorIndex: i,
+                          size: 28,
+                          ringColor: c.surface,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      titleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      summaryText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: c.inkMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (deck.isOwner && !deck.isBoard) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: c.accentSoft,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'Share',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.accentInk),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ] else ...[
+                Text(
+                  'View',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: c.inkMuted),
+                ),
+                const SizedBox(width: 2),
+              ],
+              Icon(LucideIcons.chevronRight, size: 15, color: c.inkFaint),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

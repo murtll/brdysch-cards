@@ -1,5 +1,13 @@
 import type { Generated } from "kysely";
-import type { BoardRole, CardState, DeckKind, DeckMemberSource, RecipientMode, SrsSettings } from "../../shared/types";
+import type {
+  BoardRole,
+  CardState,
+  DeckKind,
+  DeckMemberSource,
+  DeckShareRole,
+  RecipientMode,
+  SrsSettings,
+} from "../../shared/types";
 
 export interface DecksTable {
   id: string;
@@ -36,10 +44,21 @@ export interface DeckMembersTable {
   deck_id: string;
   user_id: string;
   board_role: BoardRole;
+  share_role: Generated<DeckShareRole | null>;
   source: DeckMemberSource;
   included: Generated<boolean>;
   created_at: number;
   updated_at: number;
+}
+
+export interface DeckInvitesTable {
+  id: string;
+  deck_id: string;
+  token: string;
+  role: DeckShareRole;
+  created_by: string;
+  created_at: number;
+  revoked_at: number | null;
 }
 
 export interface CardProgressTable {
@@ -71,6 +90,7 @@ export interface Database {
   decks: DecksTable;
   cards: CardsTable;
   deck_members: DeckMembersTable;
+  deck_invites: DeckInvitesTable;
   card_progress: CardProgressTable;
   review_logs: ReviewLogsTable;
 }

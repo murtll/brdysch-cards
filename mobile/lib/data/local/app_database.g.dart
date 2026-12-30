@@ -90,6 +90,40 @@ class $LocalDecksTable extends LocalDecks
       defaultConstraints:
           GeneratedColumn.constraintIsAlways('CHECK ("can_edit" IN (0, 1))'),
       defaultValue: const Constant(true));
+  static const VerificationMeta _isOwnerMeta =
+      const VerificationMeta('isOwner');
+  @override
+  late final GeneratedColumn<bool> isOwner = GeneratedColumn<bool>(
+      'is_owner', aliasedName, false,
+      type: DriftSqlType.bool,
+      requiredDuringInsert: false,
+      defaultConstraints:
+          GeneratedColumn.constraintIsAlways('CHECK ("is_owner" IN (0, 1))'),
+      defaultValue: const Constant(true));
+  static const VerificationMeta _accessRoleMeta =
+      const VerificationMeta('accessRole');
+  @override
+  late final GeneratedColumn<String> accessRole = GeneratedColumn<String>(
+      'access_role', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('owner'));
+  static const VerificationMeta _memberCountMeta =
+      const VerificationMeta('memberCount');
+  @override
+  late final GeneratedColumn<int> memberCount = GeneratedColumn<int>(
+      'member_count', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(1));
+  static const VerificationMeta _membersPreviewJsonMeta =
+      const VerificationMeta('membersPreviewJson');
+  @override
+  late final GeneratedColumn<String> membersPreviewJson =
+      GeneratedColumn<String>('members_preview_json', aliasedName, false,
+          type: DriftSqlType.string,
+          requiredDuringInsert: false,
+          defaultValue: const Constant('[]'));
   static const VerificationMeta _syncPendingMeta =
       const VerificationMeta('syncPending');
   @override
@@ -126,6 +160,10 @@ class $LocalDecksTable extends LocalDecks
         boardTitle,
         recipientMode,
         canEdit,
+        isOwner,
+        accessRole,
+        memberCount,
+        membersPreviewJson,
         syncPending,
         updatedAt,
         deletedAt
@@ -205,6 +243,28 @@ class $LocalDecksTable extends LocalDecks
       context.handle(_canEditMeta,
           canEdit.isAcceptableOrUnknown(data['can_edit']!, _canEditMeta));
     }
+    if (data.containsKey('is_owner')) {
+      context.handle(_isOwnerMeta,
+          isOwner.isAcceptableOrUnknown(data['is_owner']!, _isOwnerMeta));
+    }
+    if (data.containsKey('access_role')) {
+      context.handle(
+          _accessRoleMeta,
+          accessRole.isAcceptableOrUnknown(
+              data['access_role']!, _accessRoleMeta));
+    }
+    if (data.containsKey('member_count')) {
+      context.handle(
+          _memberCountMeta,
+          memberCount.isAcceptableOrUnknown(
+              data['member_count']!, _memberCountMeta));
+    }
+    if (data.containsKey('members_preview_json')) {
+      context.handle(
+          _membersPreviewJsonMeta,
+          membersPreviewJson.isAcceptableOrUnknown(
+              data['members_preview_json']!, _membersPreviewJsonMeta));
+    }
     if (data.containsKey('sync_pending')) {
       context.handle(
           _syncPendingMeta,
@@ -254,6 +314,14 @@ class $LocalDecksTable extends LocalDecks
           .read(DriftSqlType.string, data['${effectivePrefix}recipient_mode'])!,
       canEdit: attachedDatabase.typeMapping
           .read(DriftSqlType.bool, data['${effectivePrefix}can_edit'])!,
+      isOwner: attachedDatabase.typeMapping
+          .read(DriftSqlType.bool, data['${effectivePrefix}is_owner'])!,
+      accessRole: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}access_role'])!,
+      memberCount: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}member_count'])!,
+      membersPreviewJson: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}members_preview_json'])!,
       syncPending: attachedDatabase.typeMapping
           .read(DriftSqlType.bool, data['${effectivePrefix}sync_pending'])!,
       updatedAt: attachedDatabase.typeMapping
@@ -282,6 +350,10 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
   final String? boardTitle;
   final String recipientMode;
   final bool canEdit;
+  final bool isOwner;
+  final String accessRole;
+  final int memberCount;
+  final String membersPreviewJson;
   final bool syncPending;
   final int updatedAt;
   final int? deletedAt;
@@ -298,6 +370,10 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
       this.boardTitle,
       required this.recipientMode,
       required this.canEdit,
+      required this.isOwner,
+      required this.accessRole,
+      required this.memberCount,
+      required this.membersPreviewJson,
       required this.syncPending,
       required this.updatedAt,
       this.deletedAt});
@@ -322,6 +398,10 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
     }
     map['recipient_mode'] = Variable<String>(recipientMode);
     map['can_edit'] = Variable<bool>(canEdit);
+    map['is_owner'] = Variable<bool>(isOwner);
+    map['access_role'] = Variable<String>(accessRole);
+    map['member_count'] = Variable<int>(memberCount);
+    map['members_preview_json'] = Variable<String>(membersPreviewJson);
     map['sync_pending'] = Variable<bool>(syncPending);
     map['updated_at'] = Variable<int>(updatedAt);
     if (!nullToAbsent || deletedAt != null) {
@@ -350,6 +430,10 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
           : Value(boardTitle),
       recipientMode: Value(recipientMode),
       canEdit: Value(canEdit),
+      isOwner: Value(isOwner),
+      accessRole: Value(accessRole),
+      memberCount: Value(memberCount),
+      membersPreviewJson: Value(membersPreviewJson),
       syncPending: Value(syncPending),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
@@ -374,6 +458,11 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
       boardTitle: serializer.fromJson<String?>(json['boardTitle']),
       recipientMode: serializer.fromJson<String>(json['recipientMode']),
       canEdit: serializer.fromJson<bool>(json['canEdit']),
+      isOwner: serializer.fromJson<bool>(json['isOwner']),
+      accessRole: serializer.fromJson<String>(json['accessRole']),
+      memberCount: serializer.fromJson<int>(json['memberCount']),
+      membersPreviewJson:
+          serializer.fromJson<String>(json['membersPreviewJson']),
       syncPending: serializer.fromJson<bool>(json['syncPending']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       deletedAt: serializer.fromJson<int?>(json['deletedAt']),
@@ -395,6 +484,10 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
       'boardTitle': serializer.toJson<String?>(boardTitle),
       'recipientMode': serializer.toJson<String>(recipientMode),
       'canEdit': serializer.toJson<bool>(canEdit),
+      'isOwner': serializer.toJson<bool>(isOwner),
+      'accessRole': serializer.toJson<String>(accessRole),
+      'memberCount': serializer.toJson<int>(memberCount),
+      'membersPreviewJson': serializer.toJson<String>(membersPreviewJson),
       'syncPending': serializer.toJson<bool>(syncPending),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'deletedAt': serializer.toJson<int?>(deletedAt),
@@ -414,6 +507,10 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
           Value<String?> boardTitle = const Value.absent(),
           String? recipientMode,
           bool? canEdit,
+          bool? isOwner,
+          String? accessRole,
+          int? memberCount,
+          String? membersPreviewJson,
           bool? syncPending,
           int? updatedAt,
           Value<int?> deletedAt = const Value.absent()}) =>
@@ -431,6 +528,10 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
         boardTitle: boardTitle.present ? boardTitle.value : this.boardTitle,
         recipientMode: recipientMode ?? this.recipientMode,
         canEdit: canEdit ?? this.canEdit,
+        isOwner: isOwner ?? this.isOwner,
+        accessRole: accessRole ?? this.accessRole,
+        memberCount: memberCount ?? this.memberCount,
+        membersPreviewJson: membersPreviewJson ?? this.membersPreviewJson,
         syncPending: syncPending ?? this.syncPending,
         updatedAt: updatedAt ?? this.updatedAt,
         deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
@@ -457,6 +558,14 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
           ? data.recipientMode.value
           : this.recipientMode,
       canEdit: data.canEdit.present ? data.canEdit.value : this.canEdit,
+      isOwner: data.isOwner.present ? data.isOwner.value : this.isOwner,
+      accessRole:
+          data.accessRole.present ? data.accessRole.value : this.accessRole,
+      memberCount:
+          data.memberCount.present ? data.memberCount.value : this.memberCount,
+      membersPreviewJson: data.membersPreviewJson.present
+          ? data.membersPreviewJson.value
+          : this.membersPreviewJson,
       syncPending:
           data.syncPending.present ? data.syncPending.value : this.syncPending,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -479,6 +588,10 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
           ..write('boardTitle: $boardTitle, ')
           ..write('recipientMode: $recipientMode, ')
           ..write('canEdit: $canEdit, ')
+          ..write('isOwner: $isOwner, ')
+          ..write('accessRole: $accessRole, ')
+          ..write('memberCount: $memberCount, ')
+          ..write('membersPreviewJson: $membersPreviewJson, ')
           ..write('syncPending: $syncPending, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt')
@@ -500,6 +613,10 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
       boardTitle,
       recipientMode,
       canEdit,
+      isOwner,
+      accessRole,
+      memberCount,
+      membersPreviewJson,
       syncPending,
       updatedAt,
       deletedAt);
@@ -519,6 +636,10 @@ class LocalDeck extends DataClass implements Insertable<LocalDeck> {
           other.boardTitle == this.boardTitle &&
           other.recipientMode == this.recipientMode &&
           other.canEdit == this.canEdit &&
+          other.isOwner == this.isOwner &&
+          other.accessRole == this.accessRole &&
+          other.memberCount == this.memberCount &&
+          other.membersPreviewJson == this.membersPreviewJson &&
           other.syncPending == this.syncPending &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt);
@@ -537,6 +658,10 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
   final Value<String?> boardTitle;
   final Value<String> recipientMode;
   final Value<bool> canEdit;
+  final Value<bool> isOwner;
+  final Value<String> accessRole;
+  final Value<int> memberCount;
+  final Value<String> membersPreviewJson;
   final Value<bool> syncPending;
   final Value<int> updatedAt;
   final Value<int?> deletedAt;
@@ -554,6 +679,10 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
     this.boardTitle = const Value.absent(),
     this.recipientMode = const Value.absent(),
     this.canEdit = const Value.absent(),
+    this.isOwner = const Value.absent(),
+    this.accessRole = const Value.absent(),
+    this.memberCount = const Value.absent(),
+    this.membersPreviewJson = const Value.absent(),
     this.syncPending = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -572,6 +701,10 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
     this.boardTitle = const Value.absent(),
     this.recipientMode = const Value.absent(),
     this.canEdit = const Value.absent(),
+    this.isOwner = const Value.absent(),
+    this.accessRole = const Value.absent(),
+    this.memberCount = const Value.absent(),
+    this.membersPreviewJson = const Value.absent(),
     this.syncPending = const Value.absent(),
     required int updatedAt,
     this.deletedAt = const Value.absent(),
@@ -594,6 +727,10 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
     Expression<String>? boardTitle,
     Expression<String>? recipientMode,
     Expression<bool>? canEdit,
+    Expression<bool>? isOwner,
+    Expression<String>? accessRole,
+    Expression<int>? memberCount,
+    Expression<String>? membersPreviewJson,
     Expression<bool>? syncPending,
     Expression<int>? updatedAt,
     Expression<int>? deletedAt,
@@ -612,6 +749,11 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
       if (boardTitle != null) 'board_title': boardTitle,
       if (recipientMode != null) 'recipient_mode': recipientMode,
       if (canEdit != null) 'can_edit': canEdit,
+      if (isOwner != null) 'is_owner': isOwner,
+      if (accessRole != null) 'access_role': accessRole,
+      if (memberCount != null) 'member_count': memberCount,
+      if (membersPreviewJson != null)
+        'members_preview_json': membersPreviewJson,
       if (syncPending != null) 'sync_pending': syncPending,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -632,6 +774,10 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
       Value<String?>? boardTitle,
       Value<String>? recipientMode,
       Value<bool>? canEdit,
+      Value<bool>? isOwner,
+      Value<String>? accessRole,
+      Value<int>? memberCount,
+      Value<String>? membersPreviewJson,
       Value<bool>? syncPending,
       Value<int>? updatedAt,
       Value<int?>? deletedAt,
@@ -649,6 +795,10 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
       boardTitle: boardTitle ?? this.boardTitle,
       recipientMode: recipientMode ?? this.recipientMode,
       canEdit: canEdit ?? this.canEdit,
+      isOwner: isOwner ?? this.isOwner,
+      accessRole: accessRole ?? this.accessRole,
+      memberCount: memberCount ?? this.memberCount,
+      membersPreviewJson: membersPreviewJson ?? this.membersPreviewJson,
       syncPending: syncPending ?? this.syncPending,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -695,6 +845,18 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
     if (canEdit.present) {
       map['can_edit'] = Variable<bool>(canEdit.value);
     }
+    if (isOwner.present) {
+      map['is_owner'] = Variable<bool>(isOwner.value);
+    }
+    if (accessRole.present) {
+      map['access_role'] = Variable<String>(accessRole.value);
+    }
+    if (memberCount.present) {
+      map['member_count'] = Variable<int>(memberCount.value);
+    }
+    if (membersPreviewJson.present) {
+      map['members_preview_json'] = Variable<String>(membersPreviewJson.value);
+    }
     if (syncPending.present) {
       map['sync_pending'] = Variable<bool>(syncPending.value);
     }
@@ -725,6 +887,10 @@ class LocalDecksCompanion extends UpdateCompanion<LocalDeck> {
           ..write('boardTitle: $boardTitle, ')
           ..write('recipientMode: $recipientMode, ')
           ..write('canEdit: $canEdit, ')
+          ..write('isOwner: $isOwner, ')
+          ..write('accessRole: $accessRole, ')
+          ..write('memberCount: $memberCount, ')
+          ..write('membersPreviewJson: $membersPreviewJson, ')
           ..write('syncPending: $syncPending, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -2224,6 +2390,10 @@ typedef $$LocalDecksTableCreateCompanionBuilder = LocalDecksCompanion Function({
   Value<String?> boardTitle,
   Value<String> recipientMode,
   Value<bool> canEdit,
+  Value<bool> isOwner,
+  Value<String> accessRole,
+  Value<int> memberCount,
+  Value<String> membersPreviewJson,
   Value<bool> syncPending,
   required int updatedAt,
   Value<int?> deletedAt,
@@ -2242,6 +2412,10 @@ typedef $$LocalDecksTableUpdateCompanionBuilder = LocalDecksCompanion Function({
   Value<String?> boardTitle,
   Value<String> recipientMode,
   Value<bool> canEdit,
+  Value<bool> isOwner,
+  Value<String> accessRole,
+  Value<int> memberCount,
+  Value<String> membersPreviewJson,
   Value<bool> syncPending,
   Value<int> updatedAt,
   Value<int?> deletedAt,
@@ -2293,6 +2467,19 @@ class $$LocalDecksTableFilterComposer
 
   ColumnFilters<bool> get canEdit => $composableBuilder(
       column: $table.canEdit, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get isOwner => $composableBuilder(
+      column: $table.isOwner, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get accessRole => $composableBuilder(
+      column: $table.accessRole, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get memberCount => $composableBuilder(
+      column: $table.memberCount, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get membersPreviewJson => $composableBuilder(
+      column: $table.membersPreviewJson,
+      builder: (column) => ColumnFilters(column));
 
   ColumnFilters<bool> get syncPending => $composableBuilder(
       column: $table.syncPending, builder: (column) => ColumnFilters(column));
@@ -2352,6 +2539,19 @@ class $$LocalDecksTableOrderingComposer
   ColumnOrderings<bool> get canEdit => $composableBuilder(
       column: $table.canEdit, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<bool> get isOwner => $composableBuilder(
+      column: $table.isOwner, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get accessRole => $composableBuilder(
+      column: $table.accessRole, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get memberCount => $composableBuilder(
+      column: $table.memberCount, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get membersPreviewJson => $composableBuilder(
+      column: $table.membersPreviewJson,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<bool> get syncPending => $composableBuilder(
       column: $table.syncPending, builder: (column) => ColumnOrderings(column));
 
@@ -2407,6 +2607,18 @@ class $$LocalDecksTableAnnotationComposer
   GeneratedColumn<bool> get canEdit =>
       $composableBuilder(column: $table.canEdit, builder: (column) => column);
 
+  GeneratedColumn<bool> get isOwner =>
+      $composableBuilder(column: $table.isOwner, builder: (column) => column);
+
+  GeneratedColumn<String> get accessRole => $composableBuilder(
+      column: $table.accessRole, builder: (column) => column);
+
+  GeneratedColumn<int> get memberCount => $composableBuilder(
+      column: $table.memberCount, builder: (column) => column);
+
+  GeneratedColumn<String> get membersPreviewJson => $composableBuilder(
+      column: $table.membersPreviewJson, builder: (column) => column);
+
   GeneratedColumn<bool> get syncPending => $composableBuilder(
       column: $table.syncPending, builder: (column) => column);
 
@@ -2452,6 +2664,10 @@ class $$LocalDecksTableTableManager extends RootTableManager<
             Value<String?> boardTitle = const Value.absent(),
             Value<String> recipientMode = const Value.absent(),
             Value<bool> canEdit = const Value.absent(),
+            Value<bool> isOwner = const Value.absent(),
+            Value<String> accessRole = const Value.absent(),
+            Value<int> memberCount = const Value.absent(),
+            Value<String> membersPreviewJson = const Value.absent(),
             Value<bool> syncPending = const Value.absent(),
             Value<int> updatedAt = const Value.absent(),
             Value<int?> deletedAt = const Value.absent(),
@@ -2470,6 +2686,10 @@ class $$LocalDecksTableTableManager extends RootTableManager<
             boardTitle: boardTitle,
             recipientMode: recipientMode,
             canEdit: canEdit,
+            isOwner: isOwner,
+            accessRole: accessRole,
+            memberCount: memberCount,
+            membersPreviewJson: membersPreviewJson,
             syncPending: syncPending,
             updatedAt: updatedAt,
             deletedAt: deletedAt,
@@ -2488,6 +2708,10 @@ class $$LocalDecksTableTableManager extends RootTableManager<
             Value<String?> boardTitle = const Value.absent(),
             Value<String> recipientMode = const Value.absent(),
             Value<bool> canEdit = const Value.absent(),
+            Value<bool> isOwner = const Value.absent(),
+            Value<String> accessRole = const Value.absent(),
+            Value<int> memberCount = const Value.absent(),
+            Value<String> membersPreviewJson = const Value.absent(),
             Value<bool> syncPending = const Value.absent(),
             required int updatedAt,
             Value<int?> deletedAt = const Value.absent(),
@@ -2506,6 +2730,10 @@ class $$LocalDecksTableTableManager extends RootTableManager<
             boardTitle: boardTitle,
             recipientMode: recipientMode,
             canEdit: canEdit,
+            isOwner: isOwner,
+            accessRole: accessRole,
+            memberCount: memberCount,
+            membersPreviewJson: membersPreviewJson,
             syncPending: syncPending,
             updatedAt: updatedAt,
             deletedAt: deletedAt,

@@ -10,8 +10,12 @@ import 'package:uuid/uuid.dart';
 
 import '../data/local/app_database.dart';
 import '../data/remote/api_client.dart';
+import '../domain/csv_exporter.dart';
 import '../domain/csv_importer.dart';
 import '../domain/srs.dart';
+import '../utils/csv_export_saver.dart';
+import '../utils/deep_links.dart';
+import '../utils/invite_link.dart';
 
 class AppController extends ChangeNotifier {
   AppController({
@@ -26,6 +30,7 @@ class AppController extends ChangeNotifier {
   static const _appUrlKey = 'brdysch_cards_url';
   static const _googleClientIdKey = 'brdysch_google_client_id';
   static const _syncCursorPrefix = 'brdysch_sync_cursor_';
+  static const _pendingInviteKey = 'brdysch_pending_invite';
 
   static const defaultIdUrl = 'https://id.brdysch.online';
   static const defaultAppUrl = 'https://cards.brdysch.online';
@@ -48,6 +53,8 @@ class AppController extends ChangeNotifier {
   bool _syncing = false;
   String? _lastSyncError;
   DateTime? _lastSyncedAt;
+  String? _pendingInviteToken;
+  final Map<String, DeckAccessInfo> _accessCache = {};
 
   BrdyschUser? get user => _user;
   bool get isSignedIn => kIsWeb ? _user != null : (_user != null && _token != null);
@@ -57,6 +64,8 @@ class AppController extends ChangeNotifier {
   bool get syncing => _syncing;
   String? get lastSyncError => _lastSyncError;
   DateTime? get lastSyncedAt => _lastSyncedAt;
+  String? get pendingInviteToken => _pendingInviteToken;
+  DeckAccessInfo? cachedDeckAccess(String deckId) => _accessCache[deckId];
   String get idBaseUrl => api.idBaseUrl;
   String get appBaseUrl => api.appBaseUrl;
   String get googleServerClientId {
@@ -101,6 +110,26 @@ class AppController extends ChangeNotifier {
 
     final themeStr = _prefs?.getString(_themeKey);
     if (themeStr == 'dark') _themeMode = ThemeMode.dark;
+
+    final savedInvite = _prefs?.getString(_pendingInviteKey);
+    if (savedInvite != null && savedInvite.isNotEmpty) {
+      _pendingInviteToken = savedInvite;
+    }
+
+    final initialLink = await consumeInitialDeepLink();
+    if (initialLink != null) {
+      final tok = extractInviteToken(initialLink);
+      if (tok != null) {
+        _pendingInviteToken = tok;
+        await _prefs?.setString(_pendingInviteKey, tok);
+      }
+    }
+    listenToDeepLinks((link) {
+      final tok = extractInviteToken(link);
+      if (tok != null) {
+        unawaited(setPendingInviteToken(tok));
+      }
+    });
 
     final cachedUserRaw = _prefs?.getString(_userKey);
     if (kIsWeb) {
@@ -283,6 +312,7 @@ class AppController extends ChangeNotifier {
     _user = null;
     _token = null;
     _lastSyncError = null;
+    _accessCache.clear();
     await _deleteToken();
     await _prefs?.remove(_userKey);
     notifyListeners();
@@ -498,5 +528,115 @@ class AppController extends ChangeNotifier {
     );
     if (isSignedIn) unawaited(syncNow());
     return next;
+  }
+
+  Future<void> setPendingInviteToken(String? token) async {
+    _pendingInviteToken = token;
+    if (token == null || token.isEmpty) {
+      await _prefs?.remove(_pendingInviteKey);
+    } else {
+      await _prefs?.setString(_pendingInviteKey, token);
+    }
+    notifyListeners();
+  }
+
+  Future<({String deckId, String title, String role})> acceptInviteToken(String rawInput) async {
+    final token = extractInviteToken(rawInput);
+    if (token == null) {
+      throw ApiException('validation_error', 'Invalid invite link or code.');
+    }
+    if (!isSignedIn) {
+      await setPendingInviteToken(token);
+      throw ApiException('unauthenticated', 'Please sign in with your Brdysch account to join this deck.');
+    }
+    final res = await api.acceptDeckInvite(_token, token);
+    if (_pendingInviteToken == token) {
+      await setPendingInviteToken(null);
+    }
+    await syncNow(fullRefresh: true);
+    await refreshDeckAccess(res.deckId).catchError((_) => null);
+    return res;
+  }
+
+  Future<({String deckId, String title, String role})?> consumePendingInvite() async {
+    final tok = _pendingInviteToken;
+    if (tok == null || tok.isEmpty || !isSignedIn) return null;
+    await setPendingInviteToken(null);
+    final res = await api.acceptDeckInvite(_token, tok);
+    await syncNow(fullRefresh: true);
+    await refreshDeckAccess(res.deckId).catchError((_) => null);
+    return res;
+  }
+
+  Future<DeckAccessInfo?> refreshDeckAccess(String deckId) async {
+    if (!isSignedIn) return null;
+    // Ensure a newly created local deck is pushed to the server before requesting access info.
+    final pending = await db.loadPendingMutations(activeOwnerId);
+    if (pending.decks.any((d) => d.id == deckId)) {
+      await syncNow();
+    }
+    final info = await api.fetchDeckAccess(_token, deckId);
+    _accessCache[deckId] = info;
+    await db.updateDeckAccessPreview(
+      deckId,
+      memberCount: info.members.length,
+      preview: info.members
+          .take(6)
+          .map((m) => DeckMemberPreviewItem(userId: m.userId, name: m.name, role: m.role))
+          .toList(),
+      accessRole: info.myRole,
+      isOwner: info.myRole == 'owner',
+    );
+    notifyListeners();
+    return info;
+  }
+
+  Future<DeckInviteInfo> getOrCreateDeckInvite(
+    String deckId,
+    String role, {
+    bool reset = false,
+  }) async {
+    final pending = await db.loadPendingMutations(activeOwnerId);
+    if (pending.decks.any((d) => d.id == deckId)) {
+      await syncNow();
+    }
+    final invite = await api.createDeckInvite(_token, deckId, role, reset: reset);
+    await refreshDeckAccess(deckId).catchError((_) => null);
+    return invite;
+  }
+
+  Future<void> revokeDeckInvite(String deckId, String role) async {
+    await api.revokeDeckInvite(_token, deckId, role);
+    await refreshDeckAccess(deckId).catchError((_) => null);
+  }
+
+  Future<DeckAccessInfo> updateMemberRole(String deckId, String userId, String role) async {
+    final info = await api.updateDeckMemberRole(_token, deckId, userId, role);
+    _accessCache[deckId] = info;
+    await db.updateDeckAccessPreview(
+      deckId,
+      memberCount: info.members.length,
+      preview: info.members
+          .take(6)
+          .map((m) => DeckMemberPreviewItem(userId: m.userId, name: m.name, role: m.role))
+          .toList(),
+      accessRole: info.myRole,
+      isOwner: info.myRole == 'owner',
+    );
+    notifyListeners();
+    return info;
+  }
+
+  Future<void> removeMember(String deckId, String userId) async {
+    await api.removeDeckMember(_token, deckId, userId);
+    await refreshDeckAccess(deckId).catchError((_) => null);
+  }
+
+  Future<({bool shared, String filename, String csv})> exportDeckCsv(DeckView deck) async {
+    final cards = await db.watchCardsForDeck(deck.id, activeOwnerId).first;
+    final csv = buildCsvForDeck(cards);
+    final filename = buildSafeCsvFilename(deck.title);
+    final shared = await exportCsvFile(filename: filename, content: csv);
+    return (shared: shared, filename: filename, csv: csv);
   }
 }

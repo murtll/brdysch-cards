@@ -393,4 +393,224 @@ describe("brdysch-cards API", () => {
     });
     expect(forbidden.statusCode).toBe(403);
   });
+
+  it("shares personal decks via invite links with viewer/editor roles, requires account, lists members, and supports role changes and removal", async () => {
+    // 1. Owner (teacher-1) creates a personal deck with 1 card
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/decks",
+      headers: authHeader("teacher-1"),
+      payload: {
+        title: "Shared German",
+        language: "de-DE",
+        cards: [{ front: "der Apfel", back: "яблоко", example: "Ich esse einen Apfel." }],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const deckId = created.json().deck.id as string;
+    const cardId = created.json().cards[0].id as string;
+
+    // 2. Owner generates Viewer and Editor invite links
+    const viewerInvRes = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckId}/invites`,
+      headers: authHeader("teacher-1"),
+      payload: { role: "viewer" },
+    });
+    expect(viewerInvRes.statusCode).toBe(200);
+    const viewerToken = viewerInvRes.json().invite.token as string;
+
+    const editorInvRes = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckId}/invites`,
+      headers: authHeader("teacher-1"),
+      payload: { role: "editor" },
+    });
+    expect(editorInvRes.statusCode).toBe(200);
+    const editorToken = editorInvRes.json().invite.token as string;
+    expect(editorToken).not.toBe(viewerToken);
+
+    // 3. Unauthenticated user has NO access to invite or deck
+    const unauthAccept = await app.inject({
+      method: "POST",
+      url: `/api/invites/${viewerToken}/accept`,
+    });
+    expect(unauthAccept.statusCode).toBe(401);
+
+    const unauthAccess = await app.inject({
+      method: "GET",
+      url: `/api/decks/${deckId}/access`,
+    });
+    expect(unauthAccess.statusCode).toBe(401);
+
+    // 4. Non-member signed-in user has no access before accepting
+    const s1Before = await app.inject({
+      method: "GET",
+      url: `/api/decks/${deckId}`,
+      headers: authHeader("student-1"),
+    });
+    expect(s1Before.statusCode).toBe(403);
+
+    // 5. student-1 joins via Viewer link
+    const s1Join = await app.inject({
+      method: "POST",
+      url: `/api/invites/${viewerToken}/accept`,
+      headers: authHeader("student-1"),
+    });
+    expect(s1Join.statusCode).toBe(200);
+    expect(s1Join.json().role).toBe("viewer");
+    expect(s1Join.json().deck.canEdit).toBe(false);
+    expect(s1Join.json().deck.isOwner).toBe(false);
+    expect(s1Join.json().deck.accessRole).toBe("viewer");
+    expect(s1Join.json().deck.memberCount).toBe(2);
+
+    // Viewer cannot add cards, rename deck, or create invite links
+    const s1AddFail = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckId}/cards`,
+      headers: authHeader("student-1"),
+      payload: { front: "nope", back: "нет" },
+    });
+    expect(s1AddFail.statusCode).toBe(403);
+
+    const s1InviteFail = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckId}/invites`,
+      headers: authHeader("student-1"),
+      payload: { role: "viewer" },
+    });
+    expect(s1InviteFail.statusCode).toBe(403);
+
+    // Viewer CAN review cards on the shared personal deck (isolated progress)
+    const s1Rev = await app.inject({
+      method: "POST",
+      url: "/api/reviews",
+      headers: authHeader("student-1"),
+      payload: {
+        reviews: [{ id: "rev-share-1", cardId, rating: 3, reviewedAt: Date.now() }],
+      },
+    });
+    expect(s1Rev.statusCode).toBe(200);
+    expect(s1Rev.json().applied).toBe(1);
+
+    // 6. student-2 joins via Editor link -> can add cards & edit deck
+    const s2Join = await app.inject({
+      method: "POST",
+      url: `/api/invites/${editorToken}/accept`,
+      headers: authHeader("student-2"),
+    });
+    expect(s2Join.statusCode).toBe(200);
+    expect(s2Join.json().role).toBe("editor");
+    expect(s2Join.json().deck.canEdit).toBe(true);
+    expect(s2Join.json().deck.memberCount).toBe(3);
+
+    const s2Add = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckId}/cards`,
+      headers: authHeader("student-2"),
+      payload: { front: "die Brücke", back: "мост" },
+    });
+    expect(s2Add.statusCode).toBe(201);
+
+    // Owner sees the new card and all 3 members in access list
+    const ownerAccess = await app.inject({
+      method: "GET",
+      url: `/api/decks/${deckId}/access`,
+      headers: authHeader("teacher-1"),
+    });
+    expect(ownerAccess.statusCode).toBe(200);
+    expect(ownerAccess.json().members).toHaveLength(3);
+    expect(ownerAccess.json().members.map((m: { userId: string; role: string }) => [m.userId, m.role])).toEqual([
+      ["teacher-1", "owner"],
+      ["student-1", "viewer"],
+      ["student-2", "editor"],
+    ]);
+    expect(ownerAccess.json().invites.viewer.token).toBe(viewerToken);
+    expect(ownerAccess.json().invites.editor.token).toBe(editorToken);
+
+    // Viewer also sees who has access, without seeing owner's invite links
+    const s1Access = await app.inject({
+      method: "GET",
+      url: `/api/decks/${deckId}/access`,
+      headers: authHeader("student-1"),
+    });
+    expect(s1Access.statusCode).toBe(200);
+    expect(s1Access.json().members).toHaveLength(3);
+    expect(s1Access.json().invites).toBeNull();
+
+    // 7. Resetting viewer link invalidates old token
+    const resetRes = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckId}/invites`,
+      headers: authHeader("teacher-1"),
+      payload: { role: "viewer", reset: true },
+    });
+    expect(resetRes.statusCode).toBe(200);
+    const newViewerToken = resetRes.json().invite.token as string;
+    expect(newViewerToken).not.toBe(viewerToken);
+
+    const oldTokenFail = await app.inject({
+      method: "POST",
+      url: `/api/invites/${viewerToken}/accept`,
+      headers: authHeader("student-3"),
+    });
+    expect(oldTokenFail.statusCode).toBe(404);
+
+    // 8. Owner promotes student-1 to editor, removes student-2
+    const promote = await app.inject({
+      method: "PATCH",
+      url: `/api/decks/${deckId}/members/student-1`,
+      headers: authHeader("teacher-1"),
+      payload: { role: "editor" },
+    });
+    expect(promote.statusCode).toBe(200);
+    expect(promote.json().members.find((m: { userId: string }) => m.userId === "student-1")?.role).toBe("editor");
+
+    const s1AddNow = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckId}/cards`,
+      headers: authHeader("student-1"),
+      payload: { front: "gemütlich", back: "уютный" },
+    });
+    expect(s1AddNow.statusCode).toBe(201);
+
+    const removeS2 = await app.inject({
+      method: "DELETE",
+      url: `/api/decks/${deckId}/members/student-2`,
+      headers: authHeader("teacher-1"),
+    });
+    expect(removeS2.statusCode).toBe(204);
+
+    const s2After = await app.inject({
+      method: "GET",
+      url: `/api/decks/${deckId}`,
+      headers: authHeader("student-2"),
+    });
+    expect(s2After.statusCode).toBe(403);
+
+    // 9. student-1 leaves the shared deck; owner still has the deck and all 3 cards
+    const s1Leave = await app.inject({
+      method: "DELETE",
+      url: `/api/decks/${deckId}`,
+      headers: authHeader("student-1"),
+    });
+    expect(s1Leave.statusCode).toBe(204);
+
+    const ownerDeck = await app.inject({
+      method: "GET",
+      url: `/api/decks/${deckId}`,
+      headers: authHeader("teacher-1"),
+    });
+    expect(ownerDeck.statusCode).toBe(200);
+    expect(ownerDeck.json().cards).toHaveLength(3);
+  });
+
+  it("serves apple-app-site-association for Universal Links", async () => {
+    const res = await app.inject({ method: "GET", url: "/.well-known/apple-app-site-association" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toContain("application/json");
+    const detail = res.json().applinks.details[0];
+    expect(detail.appIDs).toContain("2UX429TD9H.online.brdysch.brdyschCards");
+    expect(detail.paths).toContain("/join/*");
+  });
 });

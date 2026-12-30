@@ -80,6 +80,16 @@
 				<string>com.googleusercontent.apps.823591585216-6187g2nqfrvjndv2c1rqb869v7l12dnq</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>online.brdysch.cards.invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>brdyschcards</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>

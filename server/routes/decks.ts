@@ -1,19 +1,25 @@
 import type { FastifyInstance } from "fastify";
-import type { ReviewLogInput } from "../../shared/types";
+import type { DeckShareRole, ReviewLogInput } from "../../shared/types";
 import { requireUser } from "../auth/session";
 import {
+  acceptDeckInvite,
   addCardToUserDeck,
   copyDeckToPersonal,
+  createOrGetDeckInvite,
   createPersonalDeck,
   deletePersonalDeck,
   deleteUserCard,
+  getDeckAccessInfo,
   getUserDeckWithCards,
   listUserDecks,
   pullSyncState,
   pushSyncMutations,
+  removeSharedMember,
+  revokeDeckInvite,
   setCardLearnedState,
   submitReviews,
   updateDeckMeta,
+  updateSharedMemberRole,
   updateUserCard,
 } from "../services/decks";
 import {
@@ -21,13 +27,18 @@ import {
   CopyDeckBody,
   CreateCardBody,
   CreateDeckBody,
-  SetLearnedBody,
+  CreateDeckInviteBody,
+  DECK_INVITE_ROLE_PARAM,
+  DECK_MEMBER_PARAM,
   ID_PARAM,
+  INVITE_TOKEN_PARAM,
+  SetLearnedBody,
   SubmitReviewsBody,
   SyncPullQuery,
   SyncPushBody,
   UpdateCardBody,
   UpdateDeckBody,
+  UpdateMemberRoleBody,
 } from "./schemas";
 
 export async function deckRoutes(app: FastifyInstance): Promise<void> {
@@ -77,6 +88,67 @@ export async function deckRoutes(app: FastifyInstance): Promise<void> {
     const created = await copyDeckToPersonal(user.id, deckId, body);
     return reply.code(201).send(created);
   });
+
+  app.get("/decks/:deckId/access", { schema: { params: ID_PARAM } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
+    const { deckId } = request.params as { deckId: string };
+    return getDeckAccessInfo(user.id, deckId);
+  });
+
+  app.post(
+    "/decks/:deckId/invites",
+    { schema: { params: ID_PARAM, body: CreateDeckInviteBody } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { deckId } = request.params as { deckId: string };
+      const { role, reset } = request.body as { role: DeckShareRole; reset?: boolean };
+      const invite = await createOrGetDeckInvite(user.id, deckId, role, Boolean(reset));
+      return { invite };
+    },
+  );
+
+  app.delete(
+    "/decks/:deckId/invites/:role",
+    { schema: { params: DECK_INVITE_ROLE_PARAM } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { deckId, role } = request.params as { deckId: string; role: DeckShareRole };
+      await revokeDeckInvite(user.id, deckId, role);
+      return reply.code(204).send();
+    },
+  );
+
+  app.patch(
+    "/decks/:deckId/members/:userId",
+    { schema: { params: DECK_MEMBER_PARAM, body: UpdateMemberRoleBody } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { deckId, userId } = request.params as { deckId: string; userId: string };
+      const { role } = request.body as { role: DeckShareRole };
+      return updateSharedMemberRole(user.id, deckId, userId, role);
+    },
+  );
+
+  app.delete(
+    "/decks/:deckId/members/:userId",
+    { schema: { params: DECK_MEMBER_PARAM } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { deckId, userId } = request.params as { deckId: string; userId: string };
+      await removeSharedMember(user.id, deckId, userId);
+      return reply.code(204).send();
+    },
+  );
+
+  app.post(
+    "/invites/:token/accept",
+    { schema: { params: INVITE_TOKEN_PARAM } },
+    async (request, reply) => {
+      const user = await requireUser(request, reply);
+      const { token } = request.params as { token: string };
+      return acceptDeckInvite(user.id, token);
+    },
+  );
 
   app.post("/decks/:deckId/cards", { schema: { params: ID_PARAM, body: CreateCardBody } }, async (request, reply) => {
     const user = await requireUser(request, reply);

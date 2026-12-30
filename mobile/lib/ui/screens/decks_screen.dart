@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../data/local/app_database.dart';
+import '../../data/remote/api_client.dart';
 import '../../domain/languages.dart';
 import '../../state/app_controller.dart';
 import '../../theme/brdysch_theme.dart';
@@ -26,6 +29,111 @@ class DecksScreen extends StatefulWidget {
 
 class _DecksScreenState extends State<DecksScreen> {
   _DeckFilter _filter = _DeckFilter.all;
+  bool _handlingInvite = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeConsumePendingInvite());
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    _maybeConsumePendingInvite();
+  }
+
+  Future<void> _maybeConsumePendingInvite() async {
+    if (_handlingInvite || !mounted) return;
+    if (!widget.controller.isSignedIn || widget.controller.pendingInviteToken == null) return;
+    _handlingInvite = true;
+    try {
+      final res = await widget.controller.consumePendingInvite();
+      if (!mounted || res == null) return;
+      final roleName = res.role == 'owner' ? 'owner' : res.role;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Joined “${res.title}” as $roleName.')),
+      );
+      Navigator.of(context).push(
+        CupertinoPageRoute(
+          builder: (_) => DeckDetailScreen(controller: widget.controller, deckId: res.deckId),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not join deck: $e')),
+        );
+      }
+    } finally {
+      _handlingInvite = false;
+    }
+  }
+
+  Future<void> _joinByLinkDialog() async {
+    final linkCtrl = TextEditingController();
+    final raw = await showAppleFormSheet<String>(
+      context: context,
+      title: 'Join shared deck',
+      saveLabel: 'Join',
+      bodyBuilder: (ctx) {
+        final c = ctx.bc;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AppleField(
+              controller: linkCtrl,
+              label: 'Invite link or code',
+              placeholder: 'https://cards.brdysch.online/join/...',
+              autofocus: true,
+              autocorrect: false,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'A Brdysch account is required to join shared decks.',
+              style: TextStyle(fontSize: 12, color: c.inkMuted),
+            ),
+          ],
+        );
+      },
+      onSave: () {
+        final v = linkCtrl.text.trim();
+        return v.isEmpty ? null : v;
+      },
+    );
+    if (raw == null || !mounted) return;
+    try {
+      final res = await widget.controller.acceptInviteToken(raw);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Joined “${res.title}” as ${res.role}.')),
+      );
+      Navigator.of(context).push(
+        CupertinoPageRoute(
+          builder: (_) => DeckDetailScreen(controller: widget.controller, deckId: res.deckId),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'unauthenticated') {
+        Navigator.of(context).push(
+          CupertinoPageRoute(builder: (_) => AuthScreen(controller: widget.controller)),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
 
   Future<void> _createDeckDialog() async {
     final titleCtrl = TextEditingController();
@@ -177,7 +285,47 @@ class _DecksScreenState extends State<DecksScreen> {
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    if (!ctrl.isSignedIn) ...[
+                    if (!ctrl.isSignedIn && ctrl.pendingInviteToken != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: c.accentSoft,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: c.accent.withValues(alpha: 0.3)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Invite link to a shared deck',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.accentInk),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Sign in with your Brdysch account to join this deck. Guests do not have access.',
+                              style: TextStyle(fontSize: 12, color: c.inkSoft),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                FilledButton(
+                                  onPressed: () => Navigator.of(context).push(
+                                    CupertinoPageRoute(builder: (_) => AuthScreen(controller: ctrl)),
+                                  ),
+                                  child: const Text('Sign in to join'),
+                                ),
+                                const SizedBox(width: 8),
+                                OutlinedButton(
+                                  onPressed: () => unawaited(ctrl.setPendingInviteToken(null)),
+                                  child: const Text('Dismiss'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else if (!ctrl.isSignedIn) ...[
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(12),
@@ -187,7 +335,7 @@ class _DecksScreenState extends State<DecksScreen> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Guest mode: decks are stored offline. Sign in with Brdysch ID to sync and receive board words.',
+                                  'Guest mode: decks are stored offline. Sign in with Brdysch ID to sync and share decks.',
                                   style: TextStyle(fontSize: 12, color: c.inkSoft),
                                 ),
                               ),
@@ -267,6 +415,12 @@ class _DecksScreenState extends State<DecksScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _joinByLinkDialog,
+                      icon: const Icon(LucideIcons.link, size: 15),
+                      label: const Text('Join shared deck by invite link'),
+                    ),
                     const SizedBox(height: 14),
                     if (filtered.isEmpty)
                       Card(
@@ -282,7 +436,7 @@ class _DecksScreenState extends State<DecksScreen> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'Create a deck, import a CSV file, or join a Brdysch board.',
+                                'Create a deck, import a CSV file, or join via an invite link.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(fontSize: 12, color: c.inkMuted),
                               ),
@@ -362,23 +516,54 @@ class _DeckCard extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 4,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: c.surfaceMuted,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            !deck.isBoard
-                                ? 'Personal'
-                                : (deck.canEdit ? 'Shared' : 'External'),
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: deck.isBoard ? c.inkSoft : c.inkMuted,
+                        if (!deck.isBoard && !deck.isShared)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: c.surfaceMuted,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'Personal',
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.inkMuted),
+                            ),
+                          )
+                        else if (!deck.isBoard && deck.isShared) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: c.accentSoft,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'Shared · ${deck.memberCount}',
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.accentInk),
                             ),
                           ),
-                        ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: c.surfaceMuted,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              deck.isOwner ? 'Owner' : (deck.canEdit ? 'Editor' : 'View only'),
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.inkSoft),
+                            ),
+                          ),
+                        ] else ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: c.surfaceMuted,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              deck.canEdit ? 'Shared' : 'External',
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: c.inkSoft),
+                            ),
+                          ),
+                        ],
                         if (deck.isBoard || (deck.boardTitle != null && deck.boardTitle!.isNotEmpty))
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
