@@ -134,81 +134,214 @@ Future<T?> showAppleFormSheet<T>({
   String saveLabel = 'Save',
   required WidgetBuilder bodyBuilder,
   required T? Function() onSave,
+  Future<String?> Function(T result)? onSubmit,
+  Listenable? clearErrorOn,
 }) {
   return showCupertinoModalPopup<T>(
     context: context,
     builder: (ctx) {
-      final c = ctx.bc;
-      return Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: Material(
-          color: Colors.transparent,
-          child: Container(
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-              border: Border(top: BorderSide(color: c.line)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 8),
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: c.lineStrong,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Row(
-                      children: [
-                        CupertinoButton(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: Text('Cancel', style: TextStyle(fontSize: 15, color: c.inkMuted)),
-                        ),
-                        Expanded(
-                          child: Text(
-                            title,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink),
-                          ),
-                        ),
-                        CupertinoButton(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          onPressed: () {
-                            final result = onSave();
-                            if (result != null) Navigator.of(ctx).pop(result);
-                          },
-                          child: Text(
-                            saveLabel,
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.accent),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Divider(height: 1, color: c.line),
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: bodyBuilder(ctx),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      return _AppleFormSheetBody<T>(
+        title: title,
+        saveLabel: saveLabel,
+        bodyBuilder: bodyBuilder,
+        onSave: onSave,
+        onSubmit: onSubmit,
+        clearErrorOn: clearErrorOn,
       );
     },
   );
+}
+
+class _AppleFormSheetBody<T> extends StatefulWidget {
+  const _AppleFormSheetBody({
+    required this.title,
+    required this.saveLabel,
+    required this.bodyBuilder,
+    required this.onSave,
+    this.onSubmit,
+    this.clearErrorOn,
+  });
+
+  final String title;
+  final String saveLabel;
+  final WidgetBuilder bodyBuilder;
+  final T? Function() onSave;
+  final Future<String?> Function(T result)? onSubmit;
+  final Listenable? clearErrorOn;
+
+  @override
+  State<_AppleFormSheetBody<T>> createState() => _AppleFormSheetBodyState<T>();
+}
+
+class _AppleFormSheetBodyState<T> extends State<_AppleFormSheetBody<T>> {
+  String? _errorText;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.clearErrorOn?.addListener(_handleClearTrigger);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppleFormSheetBody<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clearErrorOn != widget.clearErrorOn) {
+      oldWidget.clearErrorOn?.removeListener(_handleClearTrigger);
+      widget.clearErrorOn?.addListener(_handleClearTrigger);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.clearErrorOn?.removeListener(_handleClearTrigger);
+    super.dispose();
+  }
+
+  void _handleClearTrigger() {
+    if (_errorText != null && mounted) {
+      setState(() => _errorText = null);
+    }
+  }
+
+  Future<void> _handleSave() async {
+    if (_submitting) return;
+    final result = widget.onSave();
+    if (result == null) return;
+    if (widget.onSubmit == null) {
+      Navigator.of(context).pop(result);
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _errorText = null;
+    });
+    try {
+      final err = await widget.onSubmit!(result);
+      if (!mounted) return;
+      if (err != null) {
+        setState(() {
+          _errorText = err;
+          _submitting = false;
+        });
+        return;
+      }
+      Navigator.of(context).pop(result);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorText = e.toString();
+        _submitting = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.bc;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+            border: Border(top: BorderSide(color: c.line)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 8),
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: c.lineStrong,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Row(
+                    children: [
+                      CupertinoButton(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+                        child: Text('Cancel', style: TextStyle(fontSize: 15, color: c.inkMuted)),
+                      ),
+                      Expanded(
+                        child: Text(
+                          widget.title,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink),
+                        ),
+                      ),
+                      CupertinoButton(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        onPressed: _submitting ? null : _handleSave,
+                        child: Text(
+                          widget.saveLabel,
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.accent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: c.line),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOut,
+                        child: _errorText == null
+                            ? const SizedBox.shrink()
+                            : Container(
+                                margin: const EdgeInsets.only(bottom: 12),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: c.dangerSoft,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: c.danger.withValues(alpha: 0.4)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(LucideIcons.circleAlert, size: 16, color: c.danger),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        _errorText!,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                          color: c.danger,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                      ),
+                      widget.bodyBuilder(context),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 Future<String?> showAppleLanguagePicker(BuildContext context, String currentCode) {

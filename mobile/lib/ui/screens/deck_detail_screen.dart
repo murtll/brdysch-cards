@@ -8,7 +8,6 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../data/local/app_database.dart';
-import '../../domain/languages.dart';
 import '../../domain/srs.dart';
 import '../../state/app_controller.dart';
 import '../../theme/brdysch_theme.dart';
@@ -63,7 +62,7 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
   @override
   void dispose() {
     _searchCtrl.dispose();
-    _tts.stop();
+    unawaited(Future<void>.sync(() => _tts.stop()).catchError((_) {}));
     super.dispose();
   }
 
@@ -78,58 +77,69 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
     final backCtrl = TextEditingController(text: existing?.back ?? '');
     final exampleCtrl = TextEditingController(text: existing?.example ?? '');
 
-    final saved = await showAppleFormSheet<bool>(
-      context: context,
-      title: existing == null ? 'Add word' : 'Edit word',
-      saveLabel: 'Save',
-      bodyBuilder: (sheetCtx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppleField(controller: frontCtrl, label: 'Word', placeholder: 'e.g. der Apfel', autofocus: true),
-          const SizedBox(height: 12),
-          AppleField(controller: backCtrl, label: 'Translation', placeholder: 'e.g. яблоко'),
-          const SizedBox(height: 12),
-          AppleField(controller: exampleCtrl, label: 'Example (optional)', placeholder: 'Context sentence'),
-          if (existing?.progress?.learned ?? false) ...[
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: () async {
-                await widget.controller.setCardLearned(existing!.id, false);
-                if (sheetCtx.mounted) Navigator.of(sheetCtx).pop(false);
-              },
-              icon: const Icon(LucideIcons.rotateCcw, size: 15),
-              label: const Text('Resume studying (unmark Learned)'),
-            ),
+    try {
+      await showAppleFormSheet<bool>(
+        context: context,
+        title: existing == null ? 'Add word' : 'Edit word',
+        saveLabel: 'Save',
+        clearErrorOn: frontCtrl,
+        bodyBuilder: (sheetCtx) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppleField(controller: frontCtrl, label: 'Word', placeholder: 'e.g. der Apfel', autofocus: true),
+            const SizedBox(height: 12),
+            AppleField(controller: backCtrl, label: 'Translation', placeholder: 'e.g. яблоко'),
+            const SizedBox(height: 12),
+            AppleField(controller: exampleCtrl, label: 'Example (optional)', placeholder: 'Context sentence'),
+            if (existing?.progress?.learned ?? false) ...[
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await widget.controller.setCardLearned(existing!.id, false);
+                  if (sheetCtx.mounted) Navigator.of(sheetCtx).pop(false);
+                },
+                icon: const Icon(LucideIcons.rotateCcw, size: 15),
+                label: const Text('Resume studying (unmark Learned)'),
+              ),
+            ],
           ],
-        ],
-      ),
-      onSave: () {
-        if (frontCtrl.text.trim().isEmpty || backCtrl.text.trim().isEmpty) return null;
-        return true;
-      },
-    );
-
-    if (saved != true) return;
-    final front = frontCtrl.text.trim();
-    final back = backCtrl.text.trim();
-    if (front.isEmpty || back.isEmpty) return;
-
-    if (existing == null) {
-      await widget.controller.addCard(
-        deckId: widget.deckId,
-        front: front,
-        back: back,
-        example: exampleCtrl.text.trim(),
+        ),
+        onSave: () {
+          if (frontCtrl.text.trim().isEmpty || backCtrl.text.trim().isEmpty) return null;
+          return true;
+        },
+        onSubmit: (_) async {
+          final front = frontCtrl.text.trim();
+          final back = backCtrl.text.trim();
+          final example = exampleCtrl.text.trim();
+          try {
+            if (existing == null) {
+              await widget.controller.addCard(
+                deckId: widget.deckId,
+                front: front,
+                back: back,
+                example: example,
+              );
+            } else {
+              await widget.controller.updateCard(
+                cardId: existing.id,
+                deckId: widget.deckId,
+                front: front,
+                back: back,
+                example: example,
+              );
+            }
+            return null;
+          } on DuplicateCardException catch (e) {
+            return e.message;
+          }
+        },
       );
-    } else {
-      await widget.controller.updateCard(
-        cardId: existing.id,
-        deckId: widget.deckId,
-        front: front,
-        back: back,
-        example: exampleCtrl.text.trim(),
-      );
+    } finally {
+      frontCtrl.dispose();
+      backCtrl.dispose();
+      exampleCtrl.dispose();
     }
   }
 
@@ -161,12 +171,6 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
     if (nextTitle != null && nextTitle.isNotEmpty) {
       await widget.controller.renameDeck(deck.id, nextTitle);
     }
-  }
-
-  Future<void> _pickDeckLanguage(DeckView deck) async {
-    final picked = await showAppleLanguagePicker(context, deck.language);
-    if (picked == null || picked == deck.language) return;
-    await widget.controller.setDeckLanguage(deck, picked);
   }
 
   Future<void> _exportCsv(DeckView deck) async {
@@ -219,23 +223,16 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
             },
             child: Text(
               deck.isOwner && !deck.isBoard
-                  ? 'Share & access (${deck.memberCount})'
-                  : 'Who has access (${deck.memberCount})',
+                  ? 'Share & access'
+                  : 'Who has access',
             ),
-          ),
-          CupertinoActionSheetAction(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _exportCsv(deck);
-            },
-            child: const Text('Export deck to CSV'),
           ),
           CupertinoActionSheetAction(
             onPressed: () {
               Navigator.of(ctx).pop();
               showDeckSettingsSheet(context: context, controller: widget.controller, deck: deck);
             },
-            child: const Text('Deck settings (language & intervals)'),
+            child: const Text('Deck settings'),
           ),
           if (deck.isBoard || !deck.isOwner)
             CupertinoActionSheetAction(
@@ -245,7 +242,7 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
               },
               child: const Text('Copy to personal'),
             ),
-          if (deck.canEdit) ...[
+          if (deck.canEdit)
             CupertinoActionSheetAction(
               onPressed: () {
                 Navigator.of(ctx).pop();
@@ -253,6 +250,7 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
               },
               child: const Text('Rename deck'),
             ),
+          if (deck.canEdit)
             CupertinoActionSheetAction(
               onPressed: () {
                 Navigator.of(ctx).pop();
@@ -267,9 +265,15 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
                   ),
                 );
               },
-              child: const Text('Import CSV into deck'),
+              child: const Text('Import CSV'),
             ),
-          ],
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _exportCsv(deck);
+            },
+            child: const Text('Export to CSV'),
+          ),
           CupertinoActionSheetAction(
             isDestructiveAction: true,
             onPressed: () async {
@@ -339,7 +343,7 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
           );
         }
 
-        final lang = findDeckLanguage(deck.language);
+        final isSignedIn = widget.controller.isSignedIn;
         final ownerPreview = deck.membersPreview.where((m) => m.role == 'owner').firstOrNull;
         final preview = deck.membersPreview;
         final avatars = preview.isNotEmpty
@@ -362,41 +366,53 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
             actions: [
-              CupertinoButton(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                minimumSize: Size.zero,
-                onPressed: () => _openAccessSheet(deck),
-                child: SizedBox(
-                  width: avatarsWidth,
-                  height: 24,
-                  child: Stack(
-                    children: [
-                      for (var i = 0; i < avatars.length; i++)
-                        Positioned(
-                          left: i * 15.0,
-                          child: DeckAvatar(
-                            name: avatars[i].name,
-                            colorIndex: i,
-                            size: 24,
-                            ringColor: c.surface,
+              if (isSignedIn)
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  minimumSize: Size.zero,
+                  onPressed: () => _openAccessSheet(deck),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(3, 3, 8, 3),
+                    decoration: BoxDecoration(
+                      color: c.surfaceSunken,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: c.line),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: avatarsWidth,
+                          height: 24,
+                          child: Stack(
+                            children: [
+                              for (var i = 0; i < avatars.length; i++)
+                                Positioned(
+                                  left: i * 15.0,
+                                  child: DeckAvatar(
+                                    name: avatars[i].name,
+                                    colorIndex: i,
+                                    size: 24,
+                                    ringColor: c.surface,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                    ],
+                        const SizedBox(width: 6),
+                        Icon(LucideIcons.share2, size: 15, color: c.ink),
+                      ],
+                    ),
                   ),
                 ),
-              ),
               CupertinoButton(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                onPressed: () => _pickDeckLanguage(deck),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: c.surfaceMuted,
-                    borderRadius: BorderRadius.circular(5),
-                    border: Border.all(color: c.line),
-                  ),
-                  child: Text(lang.shortCode, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.inkSoft)),
+                onPressed: () => showDeckSettingsSheet(
+                  context: context,
+                  controller: widget.controller,
+                  deck: deck,
                 ),
+                child: Icon(LucideIcons.settings, size: 19, color: c.inkSoft),
               ),
               CupertinoButton(
                 padding: const EdgeInsets.only(right: 12, left: 4),

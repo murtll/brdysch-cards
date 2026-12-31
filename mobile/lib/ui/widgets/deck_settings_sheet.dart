@@ -25,6 +25,7 @@ Future<void> showDeckSettingsSheet({
   var streakLimit = settings.easyStreakLimit;
   var endlessMode = settings.endlessMode;
   var shuffle = settings.shuffle;
+  var intervalsExpanded = false;
 
   int parseBounded(TextEditingController ctrl, int min, int max, int fallback) {
     final v = int.tryParse(ctrl.text.trim());
@@ -116,80 +117,7 @@ Future<void> showDeckSettingsSheet({
                                 if (picked != null) setSheetState(() => language = picked);
                               },
                             ),
-                            const SizedBox(height: 18),
-                            Row(
-                              children: [
-                                Text(
-                                  'Review intervals',
-                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
-                                ),
-                                const Spacer(),
-                                CupertinoButton(
-                                  padding: EdgeInsets.zero,
-                                  minimumSize: Size.zero,
-                                  onPressed: () {
-                                    setSheetState(() {
-                                      againCtrl.text = '${DeckSrsSettings.defaults.againMinutes}';
-                                      hardCtrl.text = '${DeckSrsSettings.defaults.hardFirstHours}';
-                                      good1Ctrl.text = '${DeckSrsSettings.defaults.goodFirstDays}';
-                                      good2Ctrl.text = '${DeckSrsSettings.defaults.goodSecondDays}';
-                                      easyCtrl.text = '${DeckSrsSettings.defaults.easyFirstDays}';
-                                      streakLimit = DeckSrsSettings.defaults.easyStreakLimit;
-                                      endlessMode = DeckSrsSettings.defaults.endlessMode;
-                                      shuffle = DeckSrsSettings.defaults.shuffle;
-                                    });
-                                  },
-                                  child: Text('Reset defaults', style: TextStyle(fontSize: 12, color: c.accent)),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: AppleField(
-                                    controller: againCtrl,
-                                    label: 'Again (min)',
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: AppleField(
-                                    controller: hardCtrl,
-                                    label: 'Hard 1st (hours)',
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: AppleField(
-                                    controller: good1Ctrl,
-                                    label: 'Good 1st (days)',
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: AppleField(
-                                    controller: good2Ctrl,
-                                    label: 'Good 2nd (days)',
-                                    keyboardType: TextInputType.number,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            AppleField(
-                              controller: easyCtrl,
-                              label: 'Easy 1st (days)',
-                              keyboardType: TextInputType.number,
-                            ),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 16),
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
@@ -353,6 +281,133 @@ Future<void> showDeckSettingsSheet({
                                       ],
                                     ),
                                   ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Container(
+                              decoration: BoxDecoration(
+                                color: c.surfaceSunken,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: c.line),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  CupertinoButton(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                                    minimumSize: Size.zero,
+                                    onPressed: () => setSheetState(() => intervalsExpanded = !intervalsExpanded),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Review intervals',
+                                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'Again, Hard, Good and Easy step delays',
+                                                style: TextStyle(fontSize: 11, color: c.inkMuted),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        AnimatedRotation(
+                                          turns: intervalsExpanded ? 0.5 : 0.0,
+                                          duration: const Duration(milliseconds: 180),
+                                          child: Icon(LucideIcons.chevronDown, size: 16, color: c.inkMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  AnimatedSize(
+                                    duration: const Duration(milliseconds: 200),
+                                    curve: Curves.easeOut,
+                                    child: !intervalsExpanded
+                                        ? const SizedBox.shrink()
+                                        : Padding(
+                                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                                              children: [
+                                                Divider(height: 1, color: c.line),
+                                                const SizedBox(height: 10),
+                                                Row(
+                                                  children: [
+                                                    const Spacer(),
+                                                    CupertinoButton(
+                                                      padding: EdgeInsets.zero,
+                                                      minimumSize: Size.zero,
+                                                      onPressed: () {
+                                                        setSheetState(() {
+                                                          againCtrl.text = '${DeckSrsSettings.defaults.againMinutes}';
+                                                          hardCtrl.text = '${DeckSrsSettings.defaults.hardFirstHours}';
+                                                          good1Ctrl.text = '${DeckSrsSettings.defaults.goodFirstDays}';
+                                                          good2Ctrl.text = '${DeckSrsSettings.defaults.goodSecondDays}';
+                                                          easyCtrl.text = '${DeckSrsSettings.defaults.easyFirstDays}';
+                                                          streakLimit = DeckSrsSettings.defaults.easyStreakLimit;
+                                                          endlessMode = DeckSrsSettings.defaults.endlessMode;
+                                                          shuffle = DeckSrsSettings.defaults.shuffle;
+                                                        });
+                                                      },
+                                                      child: Text('Reset defaults', style: TextStyle(fontSize: 12, color: c.accent)),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 8),
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: AppleField(
+                                                        controller: againCtrl,
+                                                        label: 'Again (min)',
+                                                        keyboardType: TextInputType.number,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 10),
+                                                    Expanded(
+                                                      child: AppleField(
+                                                        controller: hardCtrl,
+                                                        label: 'Hard 1st (hours)',
+                                                        keyboardType: TextInputType.number,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 10),
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: AppleField(
+                                                        controller: good1Ctrl,
+                                                        label: 'Good 1st (days)',
+                                                        keyboardType: TextInputType.number,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 10),
+                                                    Expanded(
+                                                      child: AppleField(
+                                                        controller: good2Ctrl,
+                                                        label: 'Good 2nd (days)',
+                                                        keyboardType: TextInputType.number,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 10),
+                                                AppleField(
+                                                  controller: easyCtrl,
+                                                  label: 'Easy 1st (days)',
+                                                  keyboardType: TextInputType.number,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                  ),
                                 ],
                               ),
                             ),

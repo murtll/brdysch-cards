@@ -56,6 +56,29 @@ type CardRow = {
   deleted_at: number | null;
 };
 
+function normalizeCardFront(front: string): string {
+  return front.trim().slice(0, 500).toLowerCase();
+}
+
+async function findDuplicateCardByFront(
+  trx: Trx,
+  deckId: string,
+  normalizedFront: string,
+  excludeCardId?: string,
+): Promise<{ id: string } | undefined> {
+  if (!normalizedFront) return undefined;
+  let query = trx
+    .selectFrom("cards")
+    .select(["id"])
+    .where("deck_id", "=", deckId)
+    .where("deleted_at", "is", null)
+    .where(sql<boolean>`lower(btrim(front)) = ${normalizedFront}`);
+  if (excludeCardId) {
+    query = query.where("id", "!=", excludeCardId);
+  }
+  return query.executeTakeFirst();
+}
+
 function toProgressPublic(row: {
   state: CardProgressTable["state"];
   due_at: number;
@@ -675,12 +698,16 @@ export async function createPersonalDeck(
     await trx.insertInto("decks").values(row).execute();
 
     const cards: CardPublic[] = [];
+    const seenFronts = new Set<string>();
     const list = input.cards ?? [];
     for (let i = 0; i < list.length; i += 1) {
       const item = list[i]!;
       const front = item.front.trim();
       const back = item.back.trim();
       if (front === "" || back === "") continue;
+      const normalizedFront = normalizeCardFront(front);
+      if (seenFronts.has(normalizedFront)) continue;
+      seenFronts.add(normalizedFront);
       const cardRow: CardRow = {
         id: item.id?.trim() || newId(),
         deck_id: deckId,
@@ -688,7 +715,7 @@ export async function createPersonalDeck(
         back: back.slice(0, 500),
         example: (item.example ?? "").trim().slice(0, 1000),
         created_by: userId,
-        position: i,
+        position: cards.length,
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -935,6 +962,11 @@ async function insertCardRecord(
   const cardId = input.id?.trim() || newId();
 
   return withTransaction(async (trx) => {
+    const duplicate = await findDuplicateCardByFront(trx, deckId, normalizeCardFront(front));
+    if (duplicate) {
+      throw new ApiError("conflict", "This word is already in the Deck");
+    }
+
     const maxPosRow = await trx
       .selectFrom("cards")
       .select((eb) => eb.fn.max<number>("position").as("max_pos"))
@@ -974,6 +1006,13 @@ async function updateCardRecord(
   const now = Date.now();
 
   const updated = await withTransaction(async (trx) => {
+    if (patch.front !== undefined) {
+      const duplicate = await findDuplicateCardByFront(trx, card.deck_id, normalizeCardFront(front), card.id);
+      if (duplicate) {
+        throw new ApiError("conflict", "This word is already in the Deck");
+      }
+    }
+
     const row = await trx
       .updateTable("cards")
       .set({ front, back, example, updated_at: now })
@@ -1308,6 +1347,8 @@ export async function pushSyncMutations(
 
       const existing = await trx.selectFrom("cards").selectAll().where("id", "=", c.id).executeTakeFirst();
       if (!existing) {
+        const duplicate = await findDuplicateCardByFront(trx, c.deckId, normalizeCardFront(front));
+        if (duplicate) continue;
         await trx
           .insertInto("cards")
           .values({
@@ -1324,10 +1365,11 @@ export async function pushSyncMutations(
           })
           .execute();
       } else if (existing.deck_id === c.deckId && existing.deleted_at === null) {
+        const duplicate = await findDuplicateCardByFront(trx, c.deckId, normalizeCardFront(front), c.id);
         await trx
           .updateTable("cards")
           .set({
-            front,
+            front: duplicate ? existing.front : front,
             back,
             example: (c.example ?? existing.example).trim().slice(0, 1000),
             position: c.position ?? existing.position,

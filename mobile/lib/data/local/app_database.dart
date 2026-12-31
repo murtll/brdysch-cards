@@ -8,6 +8,17 @@ import '../../domain/srs.dart';
 
 part 'app_database.g.dart';
 
+class DuplicateCardException implements Exception {
+  const DuplicateCardException([this.message = 'This word is already in the Deck']);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+String normalizeCardFront(String front) => front.trim().toLowerCase();
+
 class LocalDecks extends Table {
   TextColumn get id => text()();
   TextColumn get kind => text()(); // 'personal' | 'board'
@@ -366,16 +377,22 @@ class AppDatabase extends _$AppDatabase {
           updatedAt: now,
         ),
       );
-      for (var i = 0; i < initialCards.length; i++) {
-        final c = initialCards[i];
+      final seenFronts = <String>{};
+      var pos = 0;
+      for (final c in initialCards) {
+        final trimmedFront = c.front.trim();
+        final trimmedBack = c.back.trim();
+        final norm = normalizeCardFront(trimmedFront);
+        if (norm.isEmpty || trimmedBack.isEmpty || seenFronts.contains(norm)) continue;
+        seenFronts.add(norm);
         await into(localCards).insert(
           LocalCardsCompanion.insert(
             id: c.id,
             deckId: id,
-            front: c.front.trim(),
-            back: c.back.trim(),
+            front: trimmedFront,
+            back: trimmedBack,
             example: Value(c.example.trim()),
-            position: Value(i),
+            position: Value(pos++),
             syncPending: const Value(true),
             updatedAt: now,
           ),
@@ -478,6 +495,21 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  Future<bool> hasDuplicateCardFront({
+    required String deckId,
+    required String front,
+    String? excludeCardId,
+  }) async {
+    final norm = normalizeCardFront(front);
+    if (norm.isEmpty) return false;
+    final existing = await (select(localCards)
+          ..where((c) => c.deckId.equals(deckId) & c.deletedAt.isNull()))
+        .get();
+    return existing.any(
+      (c) => c.id != excludeCardId && normalizeCardFront(c.front) == norm,
+    );
+  }
+
   Future<void> addCard({
     required String id,
     required String deckId,
@@ -485,17 +517,23 @@ class AppDatabase extends _$AppDatabase {
     required String back,
     String example = '',
   }) async {
+    final trimmedFront = front.trim();
+    final trimmedBack = back.trim();
+    final norm = normalizeCardFront(trimmedFront);
     final now = DateTime.now().millisecondsSinceEpoch;
     await transaction(() async {
       final existing = await (select(localCards)
             ..where((c) => c.deckId.equals(deckId) & c.deletedAt.isNull()))
           .get();
+      if (existing.any((c) => normalizeCardFront(c.front) == norm)) {
+        throw const DuplicateCardException();
+      }
       await into(localCards).insert(
         LocalCardsCompanion.insert(
           id: id,
           deckId: deckId,
-          front: front.trim(),
-          back: back.trim(),
+          front: trimmedFront,
+          back: trimmedBack,
           example: Value(example.trim()),
           position: Value(existing.length),
           syncPending: const Value(true),
@@ -508,35 +546,46 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  Future<void> addImportedCards({
+  Future<int> addImportedCards({
     required String deckId,
     required List<ImportedCardRow> rows,
     required String Function() nextId,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    var addedCount = 0;
     await transaction(() async {
       final existing = await (select(localCards)
             ..where((c) => c.deckId.equals(deckId) & c.deletedAt.isNull()))
           .get();
+      final seenFronts = existing.map((c) => normalizeCardFront(c.front)).toSet();
       var pos = existing.length;
       for (final r in rows) {
+        final trimmedFront = r.front.trim();
+        final trimmedBack = r.back.trim();
+        final norm = normalizeCardFront(trimmedFront);
+        if (norm.isEmpty || trimmedBack.isEmpty || seenFronts.contains(norm)) continue;
+        seenFronts.add(norm);
         await into(localCards).insert(
           LocalCardsCompanion.insert(
             id: nextId(),
             deckId: deckId,
-            front: r.front,
-            back: r.back,
-            example: Value(r.example),
+            front: trimmedFront,
+            back: trimmedBack,
+            example: Value(r.example.trim()),
             position: Value(pos++),
             syncPending: const Value(true),
             updatedAt: now,
           ),
         );
+        addedCount++;
       }
-      await (update(localDecks)..where((d) => d.id.equals(deckId))).write(
-        LocalDecksCompanion(updatedAt: Value(now)),
-      );
+      if (addedCount > 0) {
+        await (update(localDecks)..where((d) => d.id.equals(deckId))).write(
+          LocalDecksCompanion(updatedAt: Value(now)),
+        );
+      }
     });
+    return addedCount;
   }
 
   Future<void> updateCard({
@@ -546,12 +595,21 @@ class AppDatabase extends _$AppDatabase {
     required String back,
     String example = '',
   }) async {
+    final trimmedFront = front.trim();
+    final trimmedBack = back.trim();
+    final norm = normalizeCardFront(trimmedFront);
     final now = DateTime.now().millisecondsSinceEpoch;
     await transaction(() async {
+      final existing = await (select(localCards)
+            ..where((c) => c.deckId.equals(deckId) & c.deletedAt.isNull()))
+          .get();
+      if (existing.any((c) => c.id != cardId && normalizeCardFront(c.front) == norm)) {
+        throw const DuplicateCardException();
+      }
       await (update(localCards)..where((c) => c.id.equals(cardId))).write(
         LocalCardsCompanion(
-          front: Value(front.trim()),
-          back: Value(back.trim()),
+          front: Value(trimmedFront),
+          back: Value(trimmedBack),
           example: Value(example.trim()),
           syncPending: const Value(true),
           updatedAt: Value(now),
@@ -869,6 +927,19 @@ class AppDatabase extends _$AppDatabase {
         final id = c['id'] as String;
         final existing = await (select(localCards)..where((row) => row.id.equals(id))).getSingleOrNull();
         if (existing != null && existing.syncPending) continue;
+        final deckId = c['deckId'] as String;
+        final normFront = normalizeCardFront(c['front'] as String);
+        final sameDeckCards = await (select(localCards)
+              ..where((row) =>
+                  row.deckId.equals(deckId) &
+                  row.syncPending.equals(false) &
+                  row.deletedAt.isNull()))
+            .get();
+        for (final other in sameDeckCards) {
+          if (other.id != id && normalizeCardFront(other.front) == normFront) {
+            await (delete(localCards)..where((row) => row.id.equals(other.id))).go();
+          }
+        }
         await into(localCards).insertOnConflictUpdate(
           LocalCardsCompanion.insert(
             id: id,

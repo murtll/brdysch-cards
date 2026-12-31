@@ -455,12 +455,13 @@ class AppController extends ChangeNotifier {
     if (isSignedIn) unawaited(syncNow());
   }
 
-  Future<void> importIntoDeck({
+  Future<int> importIntoDeck({
     required String deckId,
     required List<ImportedCardRow> rows,
   }) async {
-    await db.addImportedCards(deckId: deckId, rows: rows, nextId: newId);
-    if (isSignedIn) unawaited(syncNow());
+    final added = await db.addImportedCards(deckId: deckId, rows: rows, nextId: newId);
+    if (added > 0 && isSignedIn) unawaited(syncNow());
+    return added;
   }
 
   Future<void> updateCard({

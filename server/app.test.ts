@@ -605,6 +605,116 @@ describe("brdysch-cards API", () => {
     expect(ownerDeck.json().cards).toHaveLength(3);
   });
 
+  it("rejects duplicate card fronts case-insensitively with trim per deck", async () => {
+    const deckARes = await app.inject({
+      method: "POST",
+      url: "/api/decks",
+      headers: authHeader("teacher-1"),
+      payload: {
+        title: "Dup Test A",
+        cards: [
+          { front: "der Apfel", back: "яблоко" },
+          { front: "  DER APFEL ", back: "яблоко 2" },
+        ],
+      },
+    });
+    expect(deckARes.statusCode).toBe(201);
+    const deckAId = deckARes.json().deck.id as string;
+    expect(deckARes.json().cards).toHaveLength(1);
+    const cardAId = deckARes.json().cards[0].id as string;
+
+    // Duplicate on POST /cards (different case + leading/trailing spaces + different back)
+    const dupAdd = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckAId}/cards`,
+      headers: authHeader("teacher-1"),
+      payload: { front: "  Der apfel  ", back: "другой перевод" },
+    });
+    expect(dupAdd.statusCode).toBe(409);
+    expect(dupAdd.json().error.message).toBe("This word is already in the Deck");
+
+    // Different front with same back is allowed
+    const secondCardRes = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckAId}/cards`,
+      headers: authHeader("teacher-1"),
+      payload: { front: "die Birne", back: "яблоко" },
+    });
+    expect(secondCardRes.statusCode).toBe(201);
+    const cardBId = secondCardRes.json().card.id as string;
+
+    // Editing own card with different case is allowed; renaming to another card front fails
+    const editSame = await app.inject({
+      method: "PATCH",
+      url: `/api/cards/${cardAId}`,
+      headers: authHeader("teacher-1"),
+      payload: { front: "Der Apfel", back: "яблоко" },
+    });
+    expect(editSame.statusCode).toBe(200);
+
+    const editToDup = await app.inject({
+      method: "PATCH",
+      url: `/api/cards/${cardBId}`,
+      headers: authHeader("teacher-1"),
+      payload: { front: "  DER APFEL " },
+    });
+    expect(editToDup.statusCode).toBe(409);
+    expect(editToDup.json().error.message).toBe("This word is already in the Deck");
+
+    // Same word in another deck is allowed
+    const deckBRes = await app.inject({
+      method: "POST",
+      url: "/api/decks",
+      headers: authHeader("teacher-1"),
+      payload: { title: "Dup Test B" },
+    });
+    const deckBId = deckBRes.json().deck.id as string;
+    const addToB = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckBId}/cards`,
+      headers: authHeader("teacher-1"),
+      payload: { front: "der Apfel", back: "яблоко" },
+    });
+    expect(addToB.statusCode).toBe(201);
+
+    // Sync push skips duplicate fronts without failing batch
+    const syncPush = await app.inject({
+      method: "POST",
+      url: "/api/sync/push",
+      headers: authHeader("teacher-1"),
+      payload: {
+        upsertCards: [
+          { id: "sync-dup-1", deckId: deckAId, front: "  die birne ", back: "груша", updatedAt: Date.now() },
+          { id: "sync-ok-1", deckId: deckAId, front: "die Orange", back: "апельсин", updatedAt: Date.now() },
+        ],
+      },
+    });
+    expect(syncPush.statusCode).toBe(200);
+
+    const deckAAfter = await app.inject({
+      method: "GET",
+      url: `/api/decks/${deckAId}`,
+      headers: authHeader("teacher-1"),
+    });
+    expect(deckAAfter.json().cards).toHaveLength(3);
+
+    // Deleting allows re-adding
+    const delRes = await app.inject({
+      method: "DELETE",
+      url: `/api/cards/${cardBId}`,
+      headers: authHeader("teacher-1"),
+    });
+    expect(delRes.statusCode).toBe(204);
+
+    const reAdd = await app.inject({
+      method: "POST",
+      url: `/api/decks/${deckAId}/cards`,
+      headers: authHeader("teacher-1"),
+      payload: { front: "die Birne", back: "груша" },
+    });
+    expect(reAdd.statusCode).toBe(201);
+  });
+
   it("serves apple-app-site-association for Universal Links", async () => {
     const res = await app.inject({ method: "GET", url: "/.well-known/apple-app-site-association" });
     expect(res.statusCode).toBe(200);

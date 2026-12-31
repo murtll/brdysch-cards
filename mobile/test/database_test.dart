@@ -1,4 +1,5 @@
 import 'package:brdysch_cards/data/local/app_database.dart';
+import 'package:brdysch_cards/domain/csv_importer.dart';
 import 'package:brdysch_cards/domain/srs.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,6 +99,83 @@ void main() {
     expect(copy.isBoard, false);
     expect(copy.canEdit, true);
     expect(copy.cardCount, 1);
+  });
+
+  test('rejects duplicate card fronts case-insensitively with trim and deduplicates imports', () async {
+    await db.createPersonalDeck(
+      id: 'dup-deck-1',
+      ownerId: 'guest',
+      title: 'German',
+      initialCards: const [
+        (id: 'dc-1', front: '  der Apfel ', back: 'яблоко', example: ''),
+        (id: 'dc-2', front: 'DER APFEL', back: 'другое', example: ''),
+      ],
+    );
+
+    var cards = await db.watchCardsForDeck('dup-deck-1', 'guest').first;
+    expect(cards.length, 1);
+    expect(cards.first.front, 'der Apfel');
+
+    await expectLater(
+      () => db.addCard(
+        id: 'dc-dup',
+        deckId: 'dup-deck-1',
+        front: '  DER apfel  ',
+        back: 'другой перевод',
+      ),
+      throwsA(
+        isA<DuplicateCardException>().having(
+          (e) => e.message,
+          'message',
+          'This word is already in the Deck',
+        ),
+      ),
+    );
+
+    // Different front with same translation is allowed
+    await db.addCard(
+      id: 'dc-3',
+      deckId: 'dup-deck-1',
+      front: 'die Birne',
+      back: 'яблоко',
+    );
+
+    // Updating own card with changed casing succeeds; renaming to another card front fails
+    await db.updateCard(
+      cardId: 'dc-1',
+      deckId: 'dup-deck-1',
+      front: 'Der Apfel',
+      back: 'яблоко',
+    );
+
+    await expectLater(
+      () => db.updateCard(
+        cardId: 'dc-3',
+        deckId: 'dup-deck-1',
+        front: '  der apfel ',
+        back: 'груша',
+      ),
+      throwsA(isA<DuplicateCardException>()),
+    );
+
+    // Imported cards skip duplicates both against deck and within import batch
+    final importedCount = await db.addImportedCards(
+      deckId: 'dup-deck-1',
+      rows: const [
+        ImportedCardRow(front: 'der apfel', back: 'яблоко'),
+        ImportedCardRow(front: 'die Orange', back: 'апельсин'),
+        ImportedCardRow(front: '  DIE ORANGE  ', back: 'апельсин 2'),
+      ],
+      nextId: () => 'imp-${DateTime.now().microsecondsSinceEpoch}',
+    );
+    expect(importedCount, 1);
+
+    cards = await db.watchCardsForDeck('dup-deck-1', 'guest').first;
+    expect(cards.length, 3);
+
+    // Same word in another deck is allowed
+    await db.createPersonalDeck(id: 'dup-deck-2', ownerId: 'guest', title: 'Other');
+    await db.addCard(id: 'dc-other', deckId: 'dup-deck-2', front: 'der Apfel', back: 'яблоко');
   });
 
   test("cards marked learned after 3 Easy ratings leave queues until unmarked", () async {

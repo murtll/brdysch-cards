@@ -178,14 +178,6 @@ class _DecksScreenState extends State<DecksScreen> {
               ],
             ),
             actions: [
-              if (ctrl.isSignedIn)
-                CupertinoButton(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  onPressed: ctrl.syncing ? null : () => ctrl.syncNow(fullRefresh: true),
-                  child: ctrl.syncing
-                      ? const CupertinoActivityIndicator(radius: 8)
-                      : Icon(LucideIcons.refreshCw, size: 18, color: c.inkSoft),
-                ),
               CupertinoButton(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 onPressed: ctrl.toggleTheme,
@@ -504,17 +496,26 @@ class _DeckCard extends StatelessWidget {
                               color: c.accentSoft,
                               borderRadius: BorderRadius.circular(4),
                             ),
-                            child: Text(
-                              (deck.boardTitle != null && deck.boardTitle!.isNotEmpty)
-                                  ? 'Board: ${deck.boardTitle}'
-                                  : 'Board',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                                color: c.accentInk,
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(LucideIcons.presentation, size: 11, color: c.accentInk),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    (deck.boardTitle != null && deck.boardTitle!.isNotEmpty)
+                                        ? deck.boardTitle!
+                                        : 'Board',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: c.accentInk,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                       ],

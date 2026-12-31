@@ -8,6 +8,7 @@ import 'package:brdysch_cards/ui/screens/deck_detail_screen.dart';
 import 'package:brdysch_cards/ui/screens/decks_screen.dart';
 import 'package:brdysch_cards/ui/widgets/deck_access_sheet.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -129,6 +130,28 @@ Future<({AppDatabase db, AppController ctrl, String deckId})> _setupSignedInDeck
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('DecksScreen hides refresh button in AppBar even when signed in', (tester) async {
+    final env = (await tester.runAsync(() => _setupSignedInDeck(signedIn: true)))!;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildBrdyschTheme(Brightness.light),
+        home: DecksScreen(controller: env.ctrl),
+      ),
+    );
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.byIcon(LucideIcons.refreshCw), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+    final closeFuture = env.db.close();
+    await tester.pump(const Duration(milliseconds: 50));
+    await closeFuture;
+  });
+
   testWidgets('DecksScreen hides join shared deck button', (tester) async {
     final env = (await tester.runAsync(() => _setupSignedInDeck(signedIn: false)))!;
 
@@ -153,7 +176,7 @@ void main() {
     await closeFuture;
   });
 
-  testWidgets('DeckDetailScreen shows avatars next to language and opens DeckAccessSheet without removed copy', (
+  testWidgets('DeckDetailScreen hides language pill, shows avatars + share pill when signed in, and opens DeckAccessSheet without removed copy', (
     tester,
   ) async {
     final sharedShareCalls = <Map<String, dynamic>>[];
@@ -198,20 +221,46 @@ void main() {
     expect(find.textContaining('people have access'), findsNothing);
     expect(find.text('Only you have access'), findsNothing);
 
-    // Avatars appear in the AppBar to the left of the language pill.
+    // Language pill is removed from AppBar; avatars + share2 icon appear together.
+    final langFinder = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text('EN'),
+    );
+    expect(langFinder, findsNothing);
+
     final avatarFinder = find.descendant(
       of: find.byType(AppBar),
       matching: find.byType(DeckAvatar),
     );
     expect(avatarFinder, findsNWidgets(2));
-    final langFinder = find.descendant(
+
+    final shareIconFinder = find.descendant(
       of: find.byType(AppBar),
-      matching: find.text('EN'),
+      matching: find.byIcon(LucideIcons.share2),
     );
-    expect(langFinder, findsOneWidget);
+    expect(shareIconFinder, findsOneWidget);
     expect(
       tester.getTopRight(avatarFinder.last).dx,
-      lessThan(tester.getTopLeft(langFinder).dx),
+      lessThan(tester.getTopLeft(shareIconFinder).dx),
+    );
+
+    final settingsIconFinder = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.byIcon(LucideIcons.settings),
+    );
+    final ellipsisIconFinder = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.byIcon(LucideIcons.ellipsis),
+    );
+    expect(settingsIconFinder, findsOneWidget);
+    expect(ellipsisIconFinder, findsOneWidget);
+    expect(
+      tester.getTopRight(shareIconFinder).dx,
+      lessThan(tester.getTopLeft(settingsIconFinder).dx),
+    );
+    expect(
+      tester.getTopRight(settingsIconFinder).dx,
+      lessThan(tester.getTopLeft(ellipsisIconFinder).dx),
     );
 
     // Tap avatars to open Deck access sheet.
@@ -239,7 +288,7 @@ void main() {
     expect(find.byIcon(LucideIcons.copy), findsOneWidget);
 
     // Tapping Share sends only the invite URL without extra text.
-    await tester.tap(find.byIcon(LucideIcons.share2));
+    await tester.tap(find.byIcon(LucideIcons.share2).last);
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 30)));
     await tester.pump();
     expect(sharedShareCalls, hasLength(1));
@@ -252,6 +301,216 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('can edit cards'), findsNothing);
     expect(find.textContaining('read-only'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+    final closeFuture = env.db.close();
+    await tester.pump(const Duration(milliseconds: 50));
+    await closeFuture;
+  });
+
+  testWidgets('DeckDetailScreen shows simplified menu labels and keeps Add word sheet open with red banner on duplicate', (
+    tester,
+  ) async {
+    final env = (await tester.runAsync(() => _setupSignedInDeck(signedIn: true)))!;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildBrdyschTheme(Brightness.light),
+        home: DeckDetailScreen(controller: env.ctrl, deckId: env.deckId),
+      ),
+    );
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 80)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // Open deck actions menu and check simplified labels
+    await tester.tap(find.byIcon(LucideIcons.ellipsis));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Share & access'), findsOneWidget);
+    expect(find.text('Deck settings'), findsOneWidget);
+    expect(find.text('Import CSV'), findsOneWidget);
+    expect(find.text('Export to CSV'), findsOneWidget);
+
+    // Import CSV and Export to CSV are adjacent (right after Rename deck)
+    expect(
+      tester.getTopLeft(find.text('Rename deck')).dy,
+      lessThan(tester.getTopLeft(find.text('Import CSV')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Import CSV')).dy,
+      lessThan(tester.getTopLeft(find.text('Export to CSV')).dy),
+    );
+
+    expect(find.textContaining('Share & access ('), findsNothing);
+    expect(find.text('Export deck to CSV'), findsNothing);
+    expect(find.text('Deck settings (language & intervals)'), findsNothing);
+    expect(find.text('Import CSV into deck'), findsNothing);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Open Add word sheet via FAB
+    await tester.tap(find.byIcon(LucideIcons.plus));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Add word'), findsOneWidget);
+
+    // Enter duplicate word with spaces & different case
+    final fields = find.byType(CupertinoTextField);
+    // index 0 is the search field on DeckDetailScreen; sheet fields start at index 1
+    await tester.enterText(fields.at(1), '  DER APFEL  ');
+    await tester.enterText(fields.at(2), 'яблоко');
+    await tester.tap(find.text('Save'));
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    // Red banner appears and dialog stays open
+    expect(find.text('This word is already in the Deck'), findsOneWidget);
+    expect(find.text('Add word'), findsOneWidget);
+
+    // Editing word clears banner and allows saving a new word
+    await tester.enterText(fields.at(1), 'die Birne');
+    await tester.pump();
+    expect(find.text('This word is already in the Deck'), findsNothing);
+
+    await tester.tap(find.text('Save'));
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+
+    expect(find.text('Add word'), findsNothing);
+    expect(find.text('die Birne'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+    final closeFuture = env.db.close();
+    await tester.pump(const Duration(milliseconds: 50));
+    await closeFuture;
+  });
+
+  testWidgets('DeckDetailScreen hides members + share pill when signed out', (tester) async {
+    final env = (await tester.runAsync(() => _setupSignedInDeck(signedIn: false)))!;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildBrdyschTheme(Brightness.light),
+        home: DeckDetailScreen(controller: env.ctrl, deckId: env.deckId),
+      ),
+    );
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 80)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.byType(DeckAvatar)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.byIcon(LucideIcons.share2)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('EN')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.byIcon(LucideIcons.ellipsis)),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+    final closeFuture = env.db.close();
+    await tester.pump(const Duration(milliseconds: 50));
+    await closeFuture;
+  });
+
+  testWidgets('DeckSettingsSheet puts Review intervals at the bottom collapsed by default', (tester) async {
+    final env = (await tester.runAsync(() => _setupSignedInDeck(signedIn: true)))!;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildBrdyschTheme(Brightness.light),
+        home: DeckDetailScreen(controller: env.ctrl, deckId: env.deckId),
+      ),
+    );
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 80)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.byIcon(LucideIcons.settings));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.text('Review intervals'), findsOneWidget);
+    expect(find.text('Auto-mark as Learned'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Auto-mark as Learned')).dy,
+      lessThan(tester.getTopLeft(find.text('Review intervals')).dy),
+    );
+
+    // Collapsed by default: interval fields are hidden
+    expect(find.text('Again (min)'), findsNothing);
+    expect(find.text('Reset defaults'), findsNothing);
+
+    // Tapping Review intervals expands the section
+    await tester.tap(find.text('Review intervals'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('Again (min)'), findsOneWidget);
+    expect(find.text('Reset defaults'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+    final closeFuture = env.db.close();
+    await tester.pump(const Duration(milliseconds: 50));
+    await closeFuture;
+  });
+
+  testWidgets('DecksScreen shows presentation icon instead of Board: prefix in board label', (tester) async {
+    final env = (await tester.runAsync(() => _setupSignedInDeck(signedIn: true)))!;
+    await env.db.applyServerSnapshot(
+      userId: 'u1',
+      decks: [
+        {
+          'id': 'd-board',
+          'kind': 'board',
+          'title': 'German B1',
+          'description': '',
+          'language': 'de-DE',
+          'boardId': 'b-1',
+          'boardTitle': 'German',
+          'recipientMode': 'all_students',
+          'canEdit': false,
+          'updatedAt': 1000,
+        },
+      ],
+      deletedDeckIds: const [],
+      cards: const [],
+      deletedCardIds: const [],
+      fullRefresh: false,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildBrdyschTheme(Brightness.light),
+        home: DecksScreen(controller: env.ctrl),
+      ),
+    );
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.byIcon(LucideIcons.presentation), findsOneWidget);
+    expect(find.text('German'), findsOneWidget);
+    expect(find.textContaining('Board:'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 50));

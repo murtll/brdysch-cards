@@ -182,8 +182,9 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
 
     setState(() => _importing = true);
     try {
+      var count = cards.length;
       if (widget.targetDeckId != null) {
-        await widget.controller.importIntoDeck(deckId: widget.targetDeckId!, rows: cards);
+        count = await widget.controller.importIntoDeck(deckId: widget.targetDeckId!, rows: cards);
       } else {
         final title = _titleCtrl.text.trim().isEmpty ? 'Imported deck' : _titleCtrl.text.trim();
         await widget.controller.createPersonalDeck(
@@ -192,7 +193,7 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
           importedCards: cards,
         );
       }
-      if (mounted) Navigator.of(context).pop(cards.length);
+      if (mounted) Navigator.of(context).pop(count);
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -222,7 +223,7 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.targetDeckId == null ? 'Import CSV deck' : 'Import CSV into deck',
+          'Import CSV',
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
