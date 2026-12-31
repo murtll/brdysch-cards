@@ -27,3 +27,7 @@ dart run build_runner build --delete-conflicting-outputs
 flutter analyze
 flutter test
 ```
+
+## UI & Design Principles
+
+- **Intuitive UI over explanatory copy:** Our top priority is building a self-explanatory, intuitive interface without adding captions, helper descriptions, or instructional labels around controls (if an interaction or role needs a text caption to be understood, simplify the UI instead of explaining it).

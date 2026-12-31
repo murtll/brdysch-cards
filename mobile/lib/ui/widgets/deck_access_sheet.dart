@@ -166,11 +166,10 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
     });
   }
 
-  Future<void> _shareInviteUrl(String url, String role) async {
-    final roleLabel = role == 'editor' ? 'edit' : 'study';
+  Future<void> _shareInviteUrl(String url) async {
     final ok = await shareInviteText(
-      title: 'Join “${widget.deck.title}” on Brdysch Cards',
-      text: 'Join my “${widget.deck.title}” flashcard deck on Brdysch Cards ($roleLabel access): $url',
+      title: '',
+      text: url,
     );
     if (!ok) {
       await _copyInviteUrl(url);
@@ -193,7 +192,7 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
               }
             },
             child: Text(
-              member.role == 'editor' ? '✓  Editor (can edit cards)' : 'Editor (can edit cards)',
+              member.role == 'editor' ? '✓  Editor' : 'Editor',
               style: TextStyle(fontWeight: member.role == 'editor' ? FontWeight.w600 : FontWeight.w400),
             ),
           ),
@@ -205,7 +204,7 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
               }
             },
             child: Text(
-              member.role == 'viewer' ? '✓  Viewer (read-only)' : 'Viewer (read-only)',
+              member.role == 'viewer' ? '✓  Viewer' : 'Viewer',
               style: TextStyle(fontWeight: member.role == 'viewer' ? FontWeight.w600 : FontWeight.w400),
             ),
           ),
@@ -312,24 +311,21 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Row(
+                child: Stack(
+                  alignment: Alignment.center,
                   children: [
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: Text('Close', style: TextStyle(fontSize: 15, color: c.inkMuted)),
+                    Text(
+                      'Deck access',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink),
                     ),
-                    Expanded(
-                      child: Text(
-                        'Deck access',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: CupertinoButton(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: Text('Done', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.accent)),
                       ),
-                    ),
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: Text('Done', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.accent)),
                     ),
                   ],
                 ),
@@ -393,25 +389,9 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
                               ),
                             ],
                             if (isOwnerPersonal) ...[
-                              Row(
-                                children: [
-                                  Text(
-                                    'Invite link',
-                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
-                                  ),
-                                  const Spacer(),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: c.surfaceMuted,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      'Account required',
-                                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: c.inkMuted),
-                                    ),
-                                  ),
-                                ],
+                              Text(
+                                'Invite link',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
                               ),
                               const SizedBox(height: 8),
                               Container(
@@ -424,11 +404,6 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
-                                    Text(
-                                      'Permission for invited users',
-                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: c.inkMuted),
-                                    ),
-                                    const SizedBox(height: 6),
                                     CupertinoSlidingSegmentedControl<String>(
                                       groupValue: _selectedInviteRole,
                                       backgroundColor: c.surfaceMuted,
@@ -445,14 +420,14 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
                                         'viewer': Padding(
                                           padding: const EdgeInsets.symmetric(vertical: 6),
                                           child: Text(
-                                            'Viewer (read-only)',
+                                            'Viewer',
                                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: c.ink),
                                           ),
                                         ),
                                         'editor': Padding(
                                           padding: const EdgeInsets.symmetric(vertical: 6),
                                           child: Text(
-                                            'Editor (can edit)',
+                                            'Editor',
                                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: c.ink),
                                           ),
                                         ),
@@ -482,9 +457,14 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
                                           ),
                                         ),
                                         const SizedBox(width: 8),
-                                        FilledButton(
-                                          onPressed: inviteUrl == null ? null : () => _copyInviteUrl(inviteUrl),
-                                          child: Text(_copied ? 'Copied' : 'Copy'),
+                                        SizedBox(
+                                          height: 38,
+                                          width: 38,
+                                          child: FilledButton(
+                                            style: FilledButton.styleFrom(padding: EdgeInsets.zero),
+                                            onPressed: inviteUrl == null ? null : () => _copyInviteUrl(inviteUrl),
+                                            child: Icon(_copied ? LucideIcons.check : LucideIcons.copy, size: 16),
+                                          ),
                                         ),
                                         const SizedBox(width: 6),
                                         SizedBox(
@@ -494,7 +474,7 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
                                             style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
                                             onPressed: inviteUrl == null
                                                 ? null
-                                                : () => _shareInviteUrl(inviteUrl, _selectedInviteRole),
+                                                : () => _shareInviteUrl(inviteUrl),
                                             child: Icon(LucideIcons.share2, size: 16, color: c.inkSoft),
                                           ),
                                         ),
@@ -502,15 +482,8 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
                                     ),
                                     const SizedBox(height: 10),
                                     Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
                                       children: [
-                                        Expanded(
-                                          child: Text(
-                                            _selectedInviteRole == 'editor'
-                                                ? 'Anyone with a Brdysch account can join as Editor.'
-                                                : 'Anyone with a Brdysch account can join as Viewer.',
-                                            style: TextStyle(fontSize: 11, color: c.inkMuted),
-                                          ),
-                                        ),
                                         CupertinoButton(
                                           padding: EdgeInsets.zero,
                                           minimumSize: Size.zero,
@@ -580,13 +553,6 @@ class _DeckAccessSheetState extends State<_DeckAccessSheet> {
                                       ],
                                     ),
                             ),
-                            if (isOwnerPersonal) ...[
-                              const SizedBox(height: 10),
-                              Text(
-                                'Tap a member\'s role badge to switch between Editor and Viewer or remove access.',
-                                style: TextStyle(fontSize: 11, color: c.inkFaint),
-                              ),
-                            ],
                             if (!isOwnerPersonal && !deck.isBoard) ...[
                               const SizedBox(height: 18),
                               OutlinedButton.icon(

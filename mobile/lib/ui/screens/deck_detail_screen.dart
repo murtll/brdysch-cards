@@ -341,11 +341,50 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
 
         final lang = findDeckLanguage(deck.language);
         final ownerPreview = deck.membersPreview.where((m) => m.role == 'owner').firstOrNull;
+        final preview = deck.membersPreview;
+        final avatars = preview.isNotEmpty
+            ? preview.take(3).toList()
+            : [
+                DeckMemberPreviewItem(
+                  userId: ownerId,
+                  name: widget.controller.user?.name ?? 'You',
+                  role: deck.accessRole,
+                ),
+              ];
+        final avatarsWidth = 24.0 + (avatars.length - 1) * 15.0;
 
         return Scaffold(
           appBar: AppBar(
-            title: Text(deck.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            title: Text(
+              deck.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
             actions: [
+              CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                minimumSize: Size.zero,
+                onPressed: () => _openAccessSheet(deck),
+                child: SizedBox(
+                  width: avatarsWidth,
+                  height: 24,
+                  child: Stack(
+                    children: [
+                      for (var i = 0; i < avatars.length; i++)
+                        Positioned(
+                          left: i * 15.0,
+                          child: DeckAvatar(
+                            name: avatars[i].name,
+                            colorIndex: i,
+                            size: 24,
+                            ringColor: c.surface,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
               CupertinoButton(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 onPressed: () => _pickDeckLanguage(deck),
@@ -424,15 +463,6 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
                         ],
                       ),
                     ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    child: _DeckAccessStrip(
-                      deck: deck,
-                      currentUserId: ownerId,
-                      currentUserName: widget.controller.user?.name ?? 'You',
-                      onTap: () => _openAccessSheet(deck),
-                    ),
-                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
                     child: Row(
@@ -609,132 +639,3 @@ class _DeckDetailScreenState extends State<DeckDetailScreen> {
   }
 }
 
-class _DeckAccessStrip extends StatelessWidget {
-  const _DeckAccessStrip({
-    required this.deck,
-    required this.currentUserId,
-    required this.currentUserName,
-    required this.onTap,
-  });
-
-  final DeckView deck;
-  final String currentUserId;
-  final String currentUserName;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.bc;
-    final preview = deck.membersPreview;
-    final avatars = preview.isNotEmpty
-        ? preview.take(3).toList()
-        : [
-            DeckMemberPreviewItem(
-              userId: currentUserId,
-              name: currentUserName,
-              role: deck.accessRole,
-            ),
-          ];
-
-    final isOnlyYou = deck.memberCount <= 1 && deck.isOwner && !deck.isBoard;
-    final titleText = isOnlyYou
-        ? 'Only you have access'
-        : '${deck.memberCount} ${deck.memberCount == 1 ? 'person has' : 'people have'} access';
-
-    String summaryText;
-    if (isOnlyYou) {
-      summaryText = 'Share via invite link (Editor or Viewer)';
-    } else if (preview.isEmpty) {
-      summaryText = 'Tap to view members';
-    } else {
-      summaryText = preview
-          .map((m) {
-            final labelName = m.userId == currentUserId ? 'You' : m.name.split(' ').first;
-            final roleLabel = switch (m.role) {
-              'owner' => 'Owner',
-              'editor' => 'Editor',
-              _ => 'Viewer',
-            };
-            return '$labelName ($roleLabel)';
-          })
-          .join(' · ');
-    }
-
-    final stackWidth = 28.0 + (avatars.length - 1) * 18.0;
-
-    return Card(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              SizedBox(
-                width: stackWidth,
-                height: 28,
-                child: Stack(
-                  children: [
-                    for (var i = 0; i < avatars.length; i++)
-                      Positioned(
-                        left: i * 18.0,
-                        child: DeckAvatar(
-                          name: avatars[i].name,
-                          colorIndex: i,
-                          size: 28,
-                          ringColor: c.surface,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      titleText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.ink),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      summaryText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: c.inkMuted),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (deck.isOwner && !deck.isBoard) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: c.accentSoft,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    'Share',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.accentInk),
-                  ),
-                ),
-                const SizedBox(width: 4),
-              ] else ...[
-                Text(
-                  'View',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: c.inkMuted),
-                ),
-                const SizedBox(width: 2),
-              ],
-              Icon(LucideIcons.chevronRight, size: 15, color: c.inkFaint),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

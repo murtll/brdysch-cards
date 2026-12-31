@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../data/local/app_database.dart';
-import '../../data/remote/api_client.dart';
 import '../../domain/languages.dart';
 import '../../state/app_controller.dart';
 import '../../theme/brdysch_theme.dart';
@@ -72,66 +71,6 @@ class _DecksScreenState extends State<DecksScreen> {
       }
     } finally {
       _handlingInvite = false;
-    }
-  }
-
-  Future<void> _joinByLinkDialog() async {
-    final linkCtrl = TextEditingController();
-    final raw = await showAppleFormSheet<String>(
-      context: context,
-      title: 'Join shared deck',
-      saveLabel: 'Join',
-      bodyBuilder: (ctx) {
-        final c = ctx.bc;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AppleField(
-              controller: linkCtrl,
-              label: 'Invite link or code',
-              placeholder: 'https://cards.brdysch.online/join/...',
-              autofocus: true,
-              autocorrect: false,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'A Brdysch account is required to join shared decks.',
-              style: TextStyle(fontSize: 12, color: c.inkMuted),
-            ),
-          ],
-        );
-      },
-      onSave: () {
-        final v = linkCtrl.text.trim();
-        return v.isEmpty ? null : v;
-      },
-    );
-    if (raw == null || !mounted) return;
-    try {
-      final res = await widget.controller.acceptInviteToken(raw);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Joined “${res.title}” as ${res.role}.')),
-      );
-      Navigator.of(context).push(
-        CupertinoPageRoute(
-          builder: (_) => DeckDetailScreen(controller: widget.controller, deckId: res.deckId),
-        ),
-      );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      if (e.code == 'unauthenticated') {
-        Navigator.of(context).push(
-          CupertinoPageRoute(builder: (_) => AuthScreen(controller: widget.controller)),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-      }
     }
   }
 
@@ -414,12 +353,6 @@ class _DecksScreenState extends State<DecksScreen> {
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: _joinByLinkDialog,
-                      icon: const Icon(LucideIcons.link, size: 15),
-                      label: const Text('Join shared deck by invite link'),
                     ),
                     const SizedBox(height: 14),
                     if (filtered.isEmpty)
